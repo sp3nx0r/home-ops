@@ -21,6 +21,7 @@
     truenas_unlock_services:
       - nfs
       - iscsitarget
+    truenas_iscsi_firewall_hosts: "{{ truenas_iscsi_allowed_hosts }}"
 
   tasks:
     - name: Query locked datasets
@@ -154,6 +155,54 @@
             msg: "Target datasets are still locked after unlock: {{ _remaining_locked_targets }}"
           when: _remaining_locked_targets | length > 0
 
+    # iSCSI has no CHAP; the nft table from truenas-configure.yml is its only
+    # access control. If the boot init script failed, re-run it, and refuse to
+    # start iSCSI unless the table is live. NFS still starts.
+    - name: Check the iSCSI firewall
+      ansible.builtin.command:
+        cmd: /usr/sbin/nft list table inet homelab
+      register: _iscsi_fw
+      changed_when: false
+      failed_when: false
+
+    - name: Evaluate the iSCSI firewall
+      ansible.builtin.set_fact:
+        _iscsi_fw_ok: &fw_ok >-
+          {{ _iscsi_fw.rc == 0 and 'tcp dport 3260 drop' in _iscsi_fw.stdout
+             and (truenas_iscsi_firewall_hosts | reject('in', _iscsi_fw.stdout) | list | length) == 0 }}
+
+    - name: Re-apply the iSCSI firewall from its init script
+      when: not (_iscsi_fw_ok | bool)
+      block:
+        - name: Query init scripts
+          ansible.builtin.command:
+            cmd: midclt call initshutdownscript.query
+          register: _init_scripts
+          changed_when: false
+
+        - name: Run the iSCSI firewall init script command
+          ansible.builtin.command:
+            argv:
+              - sh
+              - -c
+              - >-
+                {{ (_init_scripts.stdout | from_json
+                    | selectattr('comment', 'equalto', 'homelab: iSCSI firewall')
+                    | map(attribute='command') | first | default('false')) }}
+          changed_when: true
+          failed_when: false
+
+        - name: Re-check the iSCSI firewall
+          ansible.builtin.command:
+            cmd: /usr/sbin/nft list table inet homelab
+          register: _iscsi_fw
+          changed_when: false
+          failed_when: false
+
+        - name: Re-evaluate the iSCSI firewall
+          ansible.builtin.set_fact:
+            _iscsi_fw_ok: *fw_ok
+
     - name: Query NFS and iSCSI service state
       ansible.builtin.command:
         cmd: >-
@@ -170,7 +219,9 @@
       ansible.builtin.command:
         cmd: "midclt call service.start {{ item }}"
       loop: "{{ truenas_unlock_services }}"
-      when: _service_state[item] | default('STOPPED') != 'RUNNING'
+      when:
+        - _service_state[item] | default('STOPPED') != 'RUNNING'
+        - item != 'iscsitarget' or _iscsi_fw_ok | bool
       changed_when: true
 
     # Already-running services skipped shares on locked datasets; reload them.
@@ -182,6 +233,13 @@
         - _locked_names | length > 0
         - _service_state[item] | default('STOPPED') == 'RUNNING'
       changed_when: true
+
+    - name: Fail if iSCSI was held back for a missing firewall
+      ansible.builtin.fail:
+        msg: >-
+          The iSCSI firewall (nft table inet homelab) is not live, so iSCSI was not
+          started. Run `just ansible nas --tags firewall`, then rerun nas-unlock.
+      when: not (_iscsi_fw_ok | bool)
 
     - name: Verify NFS and iSCSI are running
       ansible.builtin.command:

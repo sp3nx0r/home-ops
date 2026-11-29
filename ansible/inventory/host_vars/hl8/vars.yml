@@ -94,6 +94,14 @@ truenas_sysctls:
 
 # -- Network ----------------------------------------------------------------
 truenas_network: 192.168.5.0/24
+# Static address (was a DHCP reservation). Keep the router reservation too, so
+# DHCP never hands 192.168.5.40 to another device.
+truenas_interface: enp1s0
+truenas_ipv4_address: 192.168.5.40
+truenas_ipv4_netmask: 24
+truenas_ipv4_gateway: 192.168.5.1
+truenas_nameservers:
+  - 192.168.5.1
 truenas_k8s_node_ips:
   - 192.168.5.50 # miirym (k8s control-plane)
   - 192.168.5.51 # palarandusk (k8s control-plane)
@@ -322,9 +330,7 @@ truenas_cert_cf_api_token: "{{ vault_truenas_cf_api_token }}"
 truenas_iscsi_pool: "{{ truenas_pool }}"
 truenas_iscsi_dataset: "{{ truenas_pool }}/homelab/k8s-iscsi"
 truenas_iscsi_dataset_snaps: "{{ truenas_pool }}/homelab/k8s-iscsi-snaps"
-# TrueNAS only binds to static IPs; 192.168.5.40 is DHCP-assigned, so listen on all.
-# The iSCSI firewall (truenas_iscsi_allowed_hosts) is the access control.
-truenas_iscsi_portal_listen: "0.0.0.0"
+truenas_iscsi_portal_listen: "{{ truenas_ipv4_address }}"
 truenas_iscsi_base_name: "iqn.2005-10.org.freenas.ctl"
 truenas_csi_user: csi
 truenas_csi_group: csi

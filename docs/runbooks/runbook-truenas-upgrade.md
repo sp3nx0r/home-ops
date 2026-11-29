@@ -142,6 +142,11 @@ just ansible nas-unlock
 This unlocks `tank/backups`, `tank/homelab`, `tank/media`, and `tank/scratch`,
 then starts NFS and iSCSI (or restarts them if something already started them).
 
+It starts iSCSI only if the iSCSI firewall (nft table `inet homelab`) is live. The
+boot init script normally restores it; if not, the playbook re-runs that script, and
+if the table is still missing it starts NFS, holds iSCSI back and fails with
+instructions (`just ansible nas --tags firewall`, then rerun `nas-unlock`).
+
 Verify:
 
 ```bash
