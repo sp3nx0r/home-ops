@@ -1,0 +1,23 @@
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/cert-manager.io/certificate_v1.json
+# envoy-internal's client certificate for the *-proxy Backends to sardior.
+# Must live in the Backends' namespace (no cross-namespace refs).
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: envoy-sardior-client
+spec:
+  commonName: envoy-internal
+  secretName: envoy-sardior-client-tls
+  duration: 2160h
+  renewBefore: 720h
+  usages:
+    - client auth
+    - digital signature
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef:
+    name: sardior-mtls-client-ca
+    kind: ClusterIssuer

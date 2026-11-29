@@ -8,4 +8,5 @@ resources:
   - ./helmrelease.yaml
   - ./ocirepository.yaml
   - ./prometheusrule.yaml
+  - ./sardior-mtls-ca.yaml
   - ./secret.sops.yaml

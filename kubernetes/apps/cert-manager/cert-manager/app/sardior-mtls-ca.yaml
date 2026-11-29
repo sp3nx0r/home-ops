@@ -1,0 +1,36 @@
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/cert-manager.io/issuer_v1.json
+# Private CA for envoy-internal's client certificate to sardior (backend mTLS).
+# sardior's nginx trusts only this CA. Plan: docs/sardior-backend-mtls-plan.md
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: sardior-mtls-selfsigned
+spec:
+  selfSigned: {}
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/cert-manager.io/certificate_v1.json
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: sardior-mtls-client-ca
+spec:
+  isCA: true
+  commonName: sardior mTLS client CA
+  secretName: sardior-mtls-client-ca
+  duration: 87600h # 10y; its public cert is pinned in ansible/playbooks/files/
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    name: sardior-mtls-selfsigned
+    kind: Issuer
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/cert-manager.io/clusterissuer_v1.json
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: sardior-mtls-client-ca
+spec:
+  ca:
+    secretName: sardior-mtls-client-ca

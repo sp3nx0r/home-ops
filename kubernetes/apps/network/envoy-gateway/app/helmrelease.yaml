@@ -14,6 +14,9 @@ spec:
       imageRegistry: mirror.gcr.io
     config:
       envoyGateway:
+        # Backend resources carry per-backend TLS client certs (sardior mTLS).
+        extensionApis:
+          enableBackend: true
         provider:
           type: Kubernetes
           kubernetes:
