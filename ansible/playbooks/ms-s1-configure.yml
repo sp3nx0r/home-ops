@@ -1604,10 +1604,10 @@
             server: >-
               {{ llama_install_path }}/current/llama-server
               --host 127.0.0.1 --port ${PORT}
-              --n-gpu-layers 999 --no-mmap --flash-attn on
+              --n-gpu-layers 999 --load-mode none --flash-attn on
               --cache-type-k q8_0 --cache-type-v q8_0
               --batch-size 2048 --ubatch-size 1024
-              --cache-reuse 256 --metrics
+              --metrics
           models:
           {% for id, m in llama_swap_models.items() %}
             "{{ id }}":
@@ -1650,6 +1650,9 @@
           ExecStart=/usr/local/bin/llama-swap \
             --config /etc/llama-swap/config.yaml \
             --listen {{ llama_swap_listen }}
+          # Mesa's Vulkan shader cache; HOME (/opt/llama) is not writable.
+          CacheDirectory=llama
+          Environment=XDG_CACHE_HOME=/var/cache/llama
           Restart=always
           RestartSec=10
           LimitMEMLOCK=infinity
@@ -1685,8 +1688,8 @@
         mode: "0640" # holds the API key; nginx reads it as root
         # nginx -t against the vhost alone (with the real key) before it goes live
         validate: >-
-          sh -c 'printf "events {}\nhttp {\ninclude %s;\n}\n" > /tmp/nginx-validate.conf
-          && nginx -t -c /tmp/nginx-validate.conf; rc=$?; rm -f /tmp/nginx-validate.conf; exit $rc'
+          sh -c 'd=$(mktemp -d) && printf "events {}\nhttp {\ninclude %s;\n}\n" > "$d/v.conf"
+          && nginx -t -c "$d/v.conf"; rc=$?; rm -rf "$d"; exit $rc'
         content: |
           # Map keys embed the full API key; the default 64-byte bucket is too small.
           map_hash_bucket_size 256;
