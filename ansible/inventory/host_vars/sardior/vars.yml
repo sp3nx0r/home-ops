@@ -77,8 +77,8 @@ llama_swap_metrics_listen: "{{ ms_s1_host_ip }}:8002"
 llama_model_files:
   - repo: unsloth/Qwen3.6-35B-A3B-MTP-GGUF
     revision: 5bc3e238d916f48a861bac2f8a1990a0e9b7e98d
-    file: Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf
-    sha256: 55983c5a75a1ab969824077b3bb3de4146e82a9234072b48ad4e8f92ad3fe9f1
+    file: Qwen3.6-35B-A3B-UD-Q5_K_XL.gguf # Q5: 3B-active MoE is quant-sensitive; ~20 GB GTT headroom
+    sha256: 9de9a9420f61a0bb59bb2ca1ea170a6a57f6821fa1deec915bcaef523730a919
   - repo: unsloth/Qwen3.8-27B-GGUF
     revision: 4af51b3542f775b0a8e4b310bfb3f17e01c306c9
     file: Qwen3.8-27B-UD-Q4_K_XL.gguf
@@ -101,7 +101,7 @@ llama_swap_models:
   qwen3.6-35b-a3b:
     name: Qwen3.6 35B-A3B (worker)
     args: >-
-      --model {{ llama_models_path }}/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf
+      --model {{ llama_models_path }}/Qwen3.6-35B-A3B-UD-Q5_K_XL.gguf
       --parallel 6 --ctx-size 786432
       --spec-type draft-mtp --spec-draft-n-max 3
       --temp 0.6 --top-p 0.95 --top-k 20 --min-p 0

@@ -385,3 +385,20 @@
   loop_control:
     label: "{{ item.path }}"
   tags: [llama]
+
+- name: Find GGUFs no longer in llama_model_files
+  ansible.builtin.find:
+    paths: ["{{ llama_models_path }}"]
+    patterns: ["*.gguf"]
+    excludes: "{{ llama_model_files | map(attribute='file') | map('basename') | list }}"
+  register: _llama_unlisted_models
+  tags: [llama, models]
+
+- name: Remove GGUFs no longer in llama_model_files
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ _llama_unlisted_models.files }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+  tags: [llama, models]

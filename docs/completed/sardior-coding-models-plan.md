@@ -226,8 +226,9 @@ Security:
 Resources:
 
 - `<id>:fast` aliases (llama-swap `setParamsByID`) turn thinking off and fill in Qwen's non-thinking sampling defaults, unless the client sets them.
+- The worker moved from UD-Q4_K_XL to UD-Q5_K_XL (+4.3 GB). Small-active MoEs lose more to quantization, and the GTT headroom allowed it.
 - The worker's MTP draft length went from 2 to 3 (results below).
-- Superseded llama.cpp builds and downloads are deleted after a successful upgrade.
+- Superseded llama.cpp builds, downloads and GGUFs no longer listed in `llama_model_files` are deleted after the models pass their health check.
 
 Not done: TLS, and a key separate from Ollama's (review item 3). Traffic to `:11437` is still plain HTTP on the LAN.
 
