@@ -4,7 +4,7 @@ Stdlib only (no pip): a minimal WebSocket client for the Discord gateway plus
 REST calls. Only the owner's messages are answered. Each thread's state lives on
 a PVC (STATE_DIR), so threads survive restarts: questions in flight are retried
 and messages posted while the bot was down are answered on reconnect. "stop",
-"done" or "close" ends a thread; posting in it again reopens it.
+"done", "close", "ack" or a ✅ reaction closes a thread and drops its state.
 
 GET /healthz on LISTEN_PORT reports gateway heartbeat health (liveness).
 """
@@ -36,13 +36,13 @@ HOLMES_TIMEOUT = int(os.environ.get("HOLMES_TIMEOUT", "600"))
 LISTEN_PORT = int(os.environ.get("LISTEN_PORT", "8080"))
 STATE_DIR = os.environ.get("STATE_DIR", "/data")
 IDLE_CLOSE_DAYS = int(os.environ.get("IDLE_CLOSE_DAYS", "7"))
-PRUNE_DAYS = int(os.environ.get("PRUNE_DAYS", "30"))
-STOP_WORDS = {"stop", "done", "close"}
+STOP_WORDS = {"stop", "done", "close", "ack"}
+ACK_EMOJI = "✅"
 
 API = "https://discord.com/api/v10"
 UA = "DiscordBot (holmes-discord, 1.0)"
-# GUILDS | GUILD_MESSAGES | MESSAGE_CONTENT
-INTENTS = (1 << 0) | (1 << 9) | (1 << 15)
+# GUILDS | GUILD_MESSAGES | GUILD_MESSAGE_REACTIONS | MESSAGE_CONTENT
+INTENTS = (1 << 0) | (1 << 9) | (1 << 10) | (1 << 15)
 
 SYSTEM_PROMPT = """\
 You answer questions from the owner of a single-operator bare-metal Talos Kubernetes
@@ -115,7 +115,7 @@ def typing(channel_id, stop):
 
 
 # --- Thread state (PVC) -------------------------------------------------------
-# One JSON file per thread: status, full Holmes history (with tool output), the
+# One JSON file per open thread: full Holmes history (with tool output), the
 # last message handled, and the question in flight. Written before asking Holmes
 # and after answering, so a restart never drops a question.
 
@@ -147,7 +147,7 @@ def load():
         if name.endswith(".json"):
             with open(os.path.join(THREAD_DIR, name)) as f:
                 threads[name[:-5]] = json.load(f)
-    print(f"loaded {len(threads)} threads ({sum(t['status'] == 'open' for t in threads.values())} open)", flush=True)
+    print(f"loaded {len(threads)} open threads", flush=True)
 
 
 def channel_seen(msg_id=None):
@@ -164,33 +164,29 @@ def channel_seen(msg_id=None):
 
 
 def close(tid, reason):
+    # Closing drops the thread entirely (history, pending, file) so state never
+    # accumulates; @mention Holmes in the thread to start over without context.
     with lock:
-        threads[tid]["status"] = "closed"
-        threads[tid]["pending"] = []
-        save(tid)
+        if threads.pop(tid, None) is None:
+            return
+        try:
+            os.remove(os.path.join(THREAD_DIR, f"{tid}.json"))
+        except FileNotFoundError:
+            pass
     print(f"closed thread={tid} reason={reason}", flush=True)
     try:
-        send(tid, f"-# closed ({reason}). Post here to reopen.")
+        send(tid, f"-# closed ({reason}), context dropped. Mention me here to start over.")
         rest("PATCH", f"/channels/{tid}", {"archived": True})
     except Exception:  # noqa: BLE001 - archiving is cosmetic
         pass
 
 
 def sweep():
-    # Close idle threads; delete closed ones after PRUNE_DAYS.
     while True:
         now = time.time()
         for tid, st in list(threads.items()):
-            age = now - st.get("updated", now)
-            if st["status"] == "open" and not st.get("pending") and age > IDLE_CLOSE_DAYS * 86400:
+            if not st.get("pending") and now - st.get("updated", now) > IDLE_CLOSE_DAYS * 86400:
                 close(tid, f"idle {IDLE_CLOSE_DAYS}d")
-            elif st["status"] == "closed" and age > PRUNE_DAYS * 86400:
-                with lock:
-                    threads.pop(tid, None)
-                    try:
-                        os.remove(os.path.join(THREAD_DIR, f"{tid}.json"))
-                    except FileNotFoundError:
-                        pass
         time.sleep(3600)
 
 
@@ -217,6 +213,10 @@ def worker():
     # One question at a time: the model is shared with alerts and health checks.
     while True:
         tid, question = jobs.get()
+        if tid not in threads:  # closed while queued
+            queued.discard((tid, question))
+            jobs.task_done()
+            continue
         stop = threading.Event()
         threading.Thread(target=typing, args=(tid, stop), daemon=True).start()
         started = time.time()
@@ -283,9 +283,23 @@ def start_thread(msg_id, question):
         {"name": question[:90] or "Holmes", "auto_archive_duration": 10080},
     )
     with lock:
-        threads[t["id"]] = {"status": "open", "history": None, "pending": [], "last_seen": msg_id}
+        threads[t["id"]] = {"history": None, "pending": [], "last_seen": msg_id}
         save(t["id"])
     enqueue(t["id"], question)
+
+
+def restart_thread(tid, msg_id, question):
+    # A mention in a dropped thread starts it over, if it's one of ours.
+    try:
+        ch = rest("GET", f"/channels/{tid}")
+    except Exception:  # noqa: BLE001
+        return
+    if ch.get("parent_id") != CHANNEL_ID or ch.get("owner_id") != bot_id:
+        return
+    with lock:
+        threads[tid] = {"history": None, "pending": [], "last_seen": msg_id}
+        save(tid)
+    enqueue(tid, question)
 
 
 def thread_message(tid, msg_id, question):
@@ -295,10 +309,8 @@ def thread_message(tid, msg_id, question):
             return
         st["last_seen"] = msg_id
         if question.lower().strip(" .!") in STOP_WORDS:
-            if st["status"] == "open":
-                close(tid, "stopped")
+            close(tid, question.lower().strip(" .!"))
             return
-        st["status"] = "open"  # posting in a closed thread reopens it
         save(tid)
     enqueue(tid, question)
 
@@ -315,6 +327,13 @@ def on_message(d):
         start_thread(d["id"], question)
     elif channel in threads and question:
         thread_message(channel, d["id"], question)
+    elif channel != CHANNEL_ID and mentioned and question:
+        restart_thread(channel, d["id"], question)
+
+
+def on_reaction(d):
+    if d.get("user_id") == OWNER_ID and d.get("channel_id") in threads and (d.get("emoji") or {}).get("name") == ACK_EMOJI:
+        close(d["channel_id"], "acknowledged")
 
 
 def fetch_after(channel_id, after):
@@ -326,8 +345,6 @@ def catch_up():
     # Runs on every READY: retry questions in flight at shutdown, then handle
     # owner messages posted while the bot was down.
     for tid, st in list(threads.items()):
-        if st["status"] != "open":
-            continue
         try:
             for q in list(st.get("pending") or []):
                 put(tid, q)
@@ -498,6 +515,11 @@ def run_gateway():
                 threading.Thread(target=catch_up, daemon=True).start()
             elif op == 0 and ev.get("t") == "THREAD_DELETE" and ev["d"]["id"] in threads:
                 close(ev["d"]["id"], "deleted")
+            elif op == 0 and ev.get("t") == "MESSAGE_REACTION_ADD":
+                try:
+                    on_reaction(ev["d"])
+                except Exception as e:  # noqa: BLE001
+                    print(f"reaction handling failed: {e}", flush=True)
             elif op == 0 and ev.get("t") == "MESSAGE_CREATE":
                 try:
                     on_message(ev["d"])
