@@ -30,19 +30,30 @@ spec:
     enableTelemetry: false
     # Read-only access to CRDs the health checks inspect (no Secrets).
     customClusterRoleRules:
-      - apiGroups:
-          - cilium.io
-          - cert-manager.io
-          - externaldns.k8s.io
-          - gateway.envoyproxy.io
-          - volsync.backube
-          - wgpolicyk8s.io
-          - kyverno.io
-          - policies.kyverno.io
-          - spdx.softwarecomposition.kubescape.io
-          - tuppr.home-operations.com
-        resources: ["*"]
-        verbs: ["get", "list", "watch"]
+      - apiGroups: ["cilium.io"]
+        resources: ["ciliumnetworkpolicies", "ciliumclusterwidenetworkpolicies"]
+        verbs: &ro ["get", "list", "watch"]
+      - apiGroups: ["cert-manager.io"]
+        resources: ["certificates", "certificaterequests", "issuers", "clusterissuers"]
+        verbs: *ro
+      - apiGroups: ["externaldns.k8s.io"]
+        resources: ["dnsendpoints"]
+        verbs: *ro
+      - apiGroups: ["gateway.envoyproxy.io"]
+        resources: ["securitypolicies", "backendtrafficpolicies", "clienttrafficpolicies"]
+        verbs: *ro
+      - apiGroups: ["volsync.backube"]
+        resources: ["replicationsources", "replicationdestinations"]
+        verbs: *ro
+      - apiGroups: ["wgpolicyk8s.io"]
+        resources: ["policyreports", "clusterpolicyreports"]
+        verbs: *ro
+      - apiGroups: ["spdx.softwarecomposition.kubescape.io"]
+        resources: ["workloadconfigurationscansummaries", "vulnerabilitymanifestsummaries"]
+        verbs: *ro
+      - apiGroups: ["tuppr.home-operations.com"]
+        resources: ["talosupgrades", "kubernetesupgrades"]
+        verbs: *ro
     extraEnvVarsSecrets:
       - holmesgpt-secret
     modelList:
