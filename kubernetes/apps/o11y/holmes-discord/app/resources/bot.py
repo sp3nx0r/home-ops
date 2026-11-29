@@ -273,7 +273,17 @@ def enqueue(tid, question):
 
 
 def strip_mention(content):
-    return re.sub(rf"<@!?{bot_id}>", "", content or "").strip()
+    content = re.sub(rf"<@!?{bot_id}>", "", content or "")
+    for r in bot_roles:
+        content = content.replace(f"<@&{r}>", "")
+    return content.strip()
+
+
+def mentions_me(d):
+    # Discord autocomplete offers both the bot user and its managed role.
+    return any(m.get("id") == bot_id for m in d.get("mentions") or []) or bool(
+        bot_roles & set(d.get("mention_roles") or [])
+    )
 
 
 def start_thread(msg_id, question):
@@ -322,7 +332,7 @@ def on_message(d):
     if author.get("bot") or author.get("id") != OWNER_ID:
         return
     question = strip_mention(d.get("content"))
-    mentioned = any(m.get("id") == bot_id for m in d.get("mentions") or [])
+    mentioned = mentions_me(d)
     if channel == CHANNEL_ID and mentioned and question:
         start_thread(d["id"], question)
     elif channel in threads and question:
@@ -375,6 +385,7 @@ def catch_up():
 # --- Gateway (minimal RFC 6455 client) ---------------------------------------
 
 bot_id = ""
+bot_roles: set[str] = set()  # the bot's managed role(s), from GUILD_CREATE
 health = {"last_ack": 0.0, "interval": 45.0}
 
 
@@ -513,6 +524,9 @@ def run_gateway():
                 bot_id = ev["d"]["user"]["id"]
                 print(f"ready as {ev['d']['user']['username']} ({bot_id})", flush=True)
                 threading.Thread(target=catch_up, daemon=True).start()
+            elif op == 0 and ev.get("t") in ("GUILD_CREATE", "GUILD_ROLE_CREATE", "GUILD_ROLE_UPDATE"):
+                roles = ev["d"].get("roles") or [ev["d"].get("role") or {}]
+                bot_roles.update(r["id"] for r in roles if (r.get("tags") or {}).get("bot_id") == bot_id)
             elif op == 0 and ev.get("t") == "THREAD_DELETE" and ev["d"]["id"] in threads:
                 close(ev["d"]["id"], "deleted")
             elif op == 0 and ev.get("t") == "MESSAGE_REACTION_ADD":
