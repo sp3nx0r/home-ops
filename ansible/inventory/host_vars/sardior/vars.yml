@@ -119,9 +119,10 @@ llama_swap_models:
     fast_params: "{{ _qwen_fast_params }}"
 
 # -- Host firewall (nftables) ------------------------------------------------
-# Metrics exporters accept scrapes only from the cluster nodes (Prometheus
-# egress is masqueraded to the node IP). Other ports are left open to the LAN.
-ms_s1_metrics_clients:
+# Metrics exporters and the llama-swap proxy accept only the cluster nodes
+# (pod egress, incl. Prometheus and envoy-internal, is masqueraded to the node
+# IP). Clients reach llama-swap via https://llama.<domain>. Other ports stay open.
+ms_s1_cluster_nodes:
   - 192.168.5.50
   - 192.168.5.51
   - 192.168.5.52

@@ -81,7 +81,9 @@ If load logs show KV usage well above these estimates, reduce `--ctx-size` befor
 
 ```
 Workstation (T3 Code → OpenCode / Claude Code)
-    │  Bearer token or x-api-key
+    │  HTTPS https://llama.<domain> (envoy-internal wildcard cert), Bearer token or x-api-key
+    ▼
+envoy-internal ── HTTPRoute llama-proxy ── Service/EndpointSlice → 192.168.5.70:11437 (plain HTTP, node IP)
     ▼
 sardior 192.168.5.70
 ├── nginx :11437 ──→ llama-swap 127.0.0.1:8090 ──┬→ llama-server qwen3.6-35b-a3b (6 slots, MTP)
@@ -92,6 +94,8 @@ sardior 192.168.5.70
 ```
 
 - The API key is `llama_swap_api_key` (currently the same value as `vault_ollama_api_key`). nginx, llama-swap and each llama-server all require it, as `Authorization: Bearer` (OpenAI clients) or `x-api-key` (Anthropic clients).
+- Clients use `https://llama.<domain>` (HTTPRoute `default/llama-proxy` on envoy-internal). Unlike `ollama-proxy`, the route doesn't add the key; clients send their own. A route-level `BackendTrafficPolicy` turns off compression (it would buffer SSE streams), sets no request timeout, and raises the stream idle timeout to 30 minutes for long prompt processing.
+- nftables lets only the cluster nodes reach `:11437`, so direct LAN access (plain HTTP) is refused.
 - `:11437` forwards only the inference endpoints (`/v1/chat/completions`, `/v1/completions`, `/v1/responses`, `/v1/messages`, `/v1/messages/count_tokens`, `/v1/models`). For llama-swap's UI and admin API, use an SSH tunnel: `ssh -L 8090:127.0.0.1:8090 ubuntu@192.168.5.70`.
 - Prometheus scrapes job `sardior-llama` on `:8002`: llama-swap's system and GPU metrics plus each `llama-server`'s `--metrics` (including MTP acceptance counters). Alert `LlamaModelDown` fires after 5 minutes of `up == 0`.
 - Renovate tracks `llama_cpp_version` by build number (`bNNNNN`, with a 3-day minimum age) and `llama_swap_version`. GGUFs are pinned by repo revision and sha256, and get updated by hand.
@@ -112,11 +116,11 @@ Run from the workstation, with `KEY` set to the API key.
 
 ```sh
 # Both models listed
-curl -s -H "Authorization: Bearer $KEY" http://192.168.5.70:11437/v1/models | jq -r '.data[].id'
+curl -s -H "Authorization: Bearer $KEY" https://llama.<domain>/v1/models | jq -r '.data[].id'
 
 # Tool call (OpenAI): expect finish_reason "tool_calls" with valid JSON arguments
 curl -s -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
-  http://192.168.5.70:11437/v1/chat/completions -d '{
+  https://llama.<domain>/v1/chat/completions -d '{
   "model": "qwen3.6-35b-a3b",
   "messages": [{"role": "user", "content": "List files in /tmp using the tool."}],
   "tools": [{"type": "function", "function": {"name": "ls", "description": "List a directory",
@@ -125,7 +129,7 @@ curl -s -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
 
 # Same through the Anthropic Messages API
 curl -s -H "x-api-key: $KEY" -H 'anthropic-version: 2023-06-01' -H 'Content-Type: application/json' \
-  http://192.168.5.70:11437/v1/messages -d '{
+  https://llama.<domain>/v1/messages -d '{
   "model": "qwen3.8-27b", "max_tokens": 1024,
   "messages": [{"role": "user", "content": "List files in /tmp using the tool."}],
   "tools": [{"name": "ls", "description": "List a directory",
@@ -179,7 +183,7 @@ T3 Code runs the coding CLIs (Claude Code, Codex, OpenCode) and doesn't supply m
             "npm": "@ai-sdk/openai-compatible",
             "name": "sardior (llama-swap)",
             "options": {
-                "baseURL": "http://192.168.5.70:11437/v1",
+                "baseURL": "https://llama.<domain>/v1",
                 "apiKey": "{env:SARDIOR_API_KEY}"
             },
             "models": {
@@ -242,7 +246,7 @@ Worker results (code-generation prompts, thinking off, 600-token outputs, median
 - llama-server ignores a per-request `speculative.n_max`; the draft length only changes server-side.
 - After the change: GTT use is 65 of 96 GiB without mag-mell, and the llama-swap systemd exposure score went from 8.4 to 1.6.
 
-Not done: TLS, and a key separate from Ollama's (review item 3). Traffic to `:11437` is still plain HTTP on the LAN.
+TLS (review item 3): clients now go through envoy-internal over HTTPS, and `:11437` is firewalled to the cluster nodes. Not done: mTLS on the envoy → sardior hop, which is still plain HTTP from the node IPs (the same as `ollama-proxy` and `speaches-proxy`), and a key separate from Ollama's.
 
 ## Rollback
 
@@ -252,7 +256,7 @@ Not done: TLS, and a key separate from Ollama's (review item 3). Traffic to `:11
 ## Follow-ups
 
 - **ROCm vs Vulkan.** Build llama.cpp against the host's ROCm (or wait for a prebuilt ROCm 7 build) and compare pp, tg and tool-call stability with the numbers recorded above.
-- **Open WebUI.** Add sardior's llama-swap as an OpenAI connection so the coding models are available there too. That needs an HTTPRoute or Service similar to `ollama-proxy` and a CNP egress rule for `:11437`.
+- **Open WebUI.** Add `https://llama.<domain>/v1` (or `http://llama-proxy.default.svc:11437/v1` plus a CNP egress rule) as an OpenAI connection, with the key, so the coding models are available there too.
 - **Claude Code routing (phase 2).** Route Claude Code subagents (Explore and similar) to `/v1/messages` through claude-code-router or LiteLLM, once the endpoint has proven stable with OpenCode.
 - **Model refresh.** Re-check for a Qwen3.8 35B-A3B release or a newer agent-tuned MoE. The GGUF pins don't update automatically.
 
