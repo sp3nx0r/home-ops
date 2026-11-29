@@ -13,6 +13,8 @@ spec:
     fullnameOverride: reloader
     reloader:
       readOnlyRootFileSystem: true
+      # Roll via a pod-template annotation instead of injecting STAKATER_* env vars.
+      reloadStrategy: annotations
       podMonitor:
         enabled: true
         namespace: "{{ .Release.Namespace }}"
