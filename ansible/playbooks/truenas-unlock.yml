@@ -84,7 +84,10 @@
 
         - name: Wait for unlock job to leave active state
           ansible.builtin.command:
-            cmd: 'midclt call core.get_jobs ''[[ "id", "=", {{ _unlock_job.stdout }} ]]'''
+            # Select fields: the full job record includes its arguments (the passphrase).
+            cmd: >-
+              midclt call core.get_jobs '[[ "id", "=", {{ _unlock_job.stdout }} ]]'
+              '{"select": ["id", "state", "error", "exception", "result"]}'
           register: _job_result
           changed_when: false
           failed_when: false

@@ -493,6 +493,7 @@
       tags: [nut]
 
     - name: Configure NUT upsmon
+      diff: false # content holds a secret
       ansible.builtin.copy:
         dest: /etc/nut/upsmon.conf
         content: |
@@ -743,9 +744,12 @@
     # ===== Nginx API key proxy (optional) =====================================
 
     - name: Configure nginx Ollama proxy
+      diff: false # content holds a secret
       ansible.builtin.copy:
         dest: /etc/nginx/sites-available/ollama
-        mode: "0644"
+        owner: root
+        group: root
+        mode: "0640" # holds the API key; nginx reads it as root
         content: |
           server {
               listen {{ ollama_proxy_listen }};
@@ -1227,9 +1231,12 @@
     # -- STT nginx proxy --
 
     - name: Configure nginx STT proxy
+      diff: false # content holds a secret
       ansible.builtin.copy:
         dest: /etc/nginx/sites-available/speaches
-        mode: "0644"
+        owner: root
+        group: root
+        mode: "0640" # holds the API key; nginx reads it as root
         content: |
           map $http_upgrade $connection_upgrade {
               default upgrade;

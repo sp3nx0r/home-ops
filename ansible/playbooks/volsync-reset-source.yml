@@ -23,7 +23,10 @@
           - app | length > 0
           - target_namespace is defined
           - target_namespace | length > 0
-        fail_msg: "Both app and target_namespace are required"
+          # Names feed kubectl args; allow Kubernetes name characters only.
+          - app is match('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$')
+          - target_namespace is match('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$')
+        fail_msg: "Both app and target_namespace are required and must be valid Kubernetes names"
 
     - name: Build VolSync resource names
       ansible.builtin.set_fact:

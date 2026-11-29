@@ -222,8 +222,7 @@
 
     - name: Create users
       ansible.builtin.command:
-        cmd: >-
-          midclt call user.create '{{ _payload | to_json }}'
+        argv: [midclt, call, user.create, "{{ _payload | to_json }}"]
       vars:
         _payload: >-
           {{
@@ -246,6 +245,7 @@
         label: "{{ item.name }}"
       when: item.name not in (_users.stdout | from_json | map(attribute='username') | list)
       changed_when: true
+      no_log: true
       tags: [users]
 
     - name: Update existing users
@@ -475,15 +475,35 @@
       register: _csi_apikey_create
       when: (_csi_apikey_query.stdout | from_json | length) == 0
       changed_when: true
+      no_log: true
       tags: [iscsi]
 
-    - name: Display CSI API key (save this!)
-      ansible.builtin.debug:
-        msg: "CSI API Key: {{ (_csi_apikey_create.stdout | from_json).key }}"
+    - name: Save CSI API key to a 0600 file on the controller
       when:
         - _csi_apikey_create is defined
         - _csi_apikey_create is changed
+      delegate_to: localhost
+      become: false
       tags: [iscsi]
+      block:
+        - name: Create controller cache directory
+          ansible.builtin.file:
+            path: "{{ lookup('env', 'HOME') }}/.cache/home-ops"
+            state: directory
+            mode: "0700"
+
+        - name: Write CSI API key
+          ansible.builtin.copy:
+            content: "{{ (_csi_apikey_create.stdout | from_json).key }}\n"
+            dest: "{{ lookup('env', 'HOME') }}/.cache/home-ops/truenas-csi-api-key"
+            mode: "0600"
+          no_log: true
+
+        - name: Point at the saved CSI API key
+          ansible.builtin.debug:
+            msg: >-
+              CSI API key written to ~/.cache/home-ops/truenas-csi-api-key. Put it in
+              the democratic-csi SOPS secret, then delete the file.
 
     # ----- Datasets ---------------------------------------------------------
 
@@ -600,11 +620,41 @@
       when: _needs_passphrase | bool
       tags: [datasets]
 
+    # A typo here sets a key nobody knows and the datasets won't unlock after reboot.
+    - name: Confirm dataset encryption passphrase
+      ansible.builtin.pause:
+        prompt: "Re-enter the passphrase to confirm"
+        echo: false
+      register: _passphrase_confirm
+      when:
+        - _needs_passphrase | bool
+        - _passphrase_prompt.user_input | default('') | length > 0
+      tags: [datasets]
+
+    - name: Fail if the passphrases differ
+      ansible.builtin.assert:
+        that: _passphrase_confirm.user_input == _passphrase_prompt.user_input
+        fail_msg: "Passphrases did not match; no dataset keys were changed."
+        quiet: true
+      when:
+        - _needs_passphrase | bool
+        - _passphrase_prompt.user_input | default('') | length > 0
+      no_log: true
+      tags: [datasets]
+
+    # Passphrase goes over stdin (midclt only takes argv, readable via /proc).
     - name: Set dataset encryption to passphrase
       ansible.builtin.command:
-        cmd: >-
-          midclt call pool.dataset.change_key {{ item.item }}
-          '{"passphrase": "{{ _passphrase_prompt.user_input }}"}'
+        argv:
+          - python3
+          - -c
+          - |
+            import json, sys
+            from truenas_api_client import Client
+            with Client() as c:
+                print(c.call("pool.dataset.change_key", sys.argv[1], json.load(sys.stdin), job=True))
+          - "{{ item.item }}"
+        stdin: "{{ {'passphrase': _passphrase_prompt.user_input} | to_json }}"
       loop: "{{ _ds_encryption.results }}"
       loop_control:
         label: "{{ item.item }}"
@@ -613,6 +663,7 @@
         - _passphrase_prompt.user_input | default('') | length > 0
         - (item.stdout | from_json)[0].key_format.value != 'PASSPHRASE'
       changed_when: true
+      no_log: true
       tags: [datasets]
 
     # ----- NFS Shares -------------------------------------------------------
@@ -704,19 +755,22 @@
       register: _acme_auths
       changed_when: false
       check_mode: false
+      no_log: true
       tags: [cert]
 
     - name: Create Cloudflare ACME DNS authenticator
       ansible.builtin.command:
-        cmd: >-
-          midclt call acme.dns.authenticator.create
-          '{"name": "{{ truenas_cert_acme_authenticator_name }}",
-            "attributes": {
-              "authenticator": "{{ truenas_cert_acme_authenticator_schema }}",
-              "api_token": "{{ truenas_cert_cf_api_token }}"}}'
+        argv: [midclt, call, acme.dns.authenticator.create, "{{ _payload | to_json }}"]
+      vars:
+        _payload:
+          name: "{{ truenas_cert_acme_authenticator_name }}"
+          attributes:
+            authenticator: "{{ truenas_cert_acme_authenticator_schema }}"
+            api_token: "{{ truenas_cert_cf_api_token }}"
       register: _acme_auth_create
       when: truenas_cert_acme_authenticator_name not in (_acme_auths.stdout | from_json | map(attribute='name') | list)
       changed_when: true
+      no_log: true
       tags: [cert]
 
     - name: Resolve ACME DNS authenticator ID
@@ -863,6 +917,7 @@
       register: _b2_creds
       changed_when: false
       check_mode: false
+      no_log: true
       tags: [cloudsync]
 
     - name: Set B2 credential ID fact
@@ -876,12 +931,12 @@
       register: _cloudsync_tasks
       changed_when: false
       check_mode: false
+      no_log: true
       tags: [cloudsync]
 
     - name: Create cloud sync tasks
       ansible.builtin.command:
-        cmd: >-
-          midclt call cloudsync.create '{{ _payload | to_json }}'
+        argv: [midclt, call, cloudsync.create, "{{ _payload | to_json }}"]
       vars:
         _payload:
           description: "{{ item.description }}"
@@ -915,6 +970,7 @@
         label: "{{ item.description }}"
       when: item.description not in (_cloudsync_tasks.stdout | from_json | map(attribute='description') | list)
       changed_when: true
+      no_log: true
       tags: [cloudsync]
 
     - name: Update cloud sync task settings
@@ -1018,6 +1074,7 @@
       register: _ups_config
       changed_when: false
       check_mode: false
+      no_log: true
       tags: [ups]
 
     - name: Build UPS config payload
@@ -1036,17 +1093,19 @@
           hostsync: "{{ truenas_ups.hostsync }}"
           shutdowntimer: "{{ truenas_ups.shutdowntimer }}"
           nocommwarntime: "{{ truenas_ups.nocommwarntime }}"
+      no_log: true
       tags: [ups]
 
     - name: Configure UPS service (NUT server) # noqa: literal-compare
       ansible.builtin.command:
-        cmd: "midclt call ups.update '{{ _ups_payload | to_json }}'"
+        argv: [midclt, call, ups.update, "{{ _ups_payload | to_json }}"]
       when: >-
         (_ups_config.stdout | from_json).driver != truenas_ups.driver or
         (_ups_config.stdout | from_json).mode != truenas_ups.mode or
         (_ups_config.stdout | from_json).identifier != truenas_ups.identifier or
         (_ups_config.stdout | from_json).rmonitor != truenas_ups.rmonitor
       changed_when: true
+      no_log: true
       tags: [ups]
 
     - name: Enable and start UPS service

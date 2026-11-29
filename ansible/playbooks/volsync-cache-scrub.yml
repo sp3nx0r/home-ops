@@ -30,14 +30,20 @@
     only: ""
 
   tasks:
+    - name: Validate only
+      ansible.builtin.assert:
+        that: only is match('^[-a-z0-9, ]*$')
+        fail_msg: "only must be a space/comma-separated list of app names"
+
     - name: Discover VolSync cache PVCs with a matching ReplicationSource
       ansible.builtin.command:
         cmd: python3 -
         stdin: |
           import json
+          import os
           import subprocess
 
-          only = "{{ only }}".replace(",", " ").split()
+          only = os.environ["SCRUB_ONLY"].replace(",", " ").split()
 
           def kubectl(*args):
               return json.loads(subprocess.check_output(["kubectl", *args], text=True))
@@ -62,6 +68,8 @@
 
           targets.sort(key=lambda t: (t["namespace"], t["app"]))
           print(json.dumps({"targets": targets}))
+      environment:
+        SCRUB_ONLY: "{{ only }}"
       register: _discovery
       changed_when: false
 

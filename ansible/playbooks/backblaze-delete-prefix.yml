@@ -23,8 +23,11 @@
         that:
           - b2_target_bucket is defined
           - b2_target_bucket | trim | length > 0
+          # Only buckets this repo manages, so a typo can't hit another bucket.
+          - b2_target_bucket | trim in (b2_buckets | map(attribute='name') | list)
         fail_msg: >-
-          Set b2_target_bucket to the bucket to delete from, for example
+          Set b2_target_bucket to one of the buckets in b2_buckets
+          (group_vars/backblaze/vars.yml). It names the bucket to delete from, for example
           -e b2_target_bucket=sp3nx0r-backups-workstation
 
     - name: Require b2_delete_prefix

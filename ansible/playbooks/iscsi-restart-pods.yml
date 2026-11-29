@@ -230,6 +230,12 @@
           loop_control:
             label: "{{ item.namespace }}/{{ item.name }}"
 
+        - name: Require explicit confirmation when there is no terminal to prompt on
+          ansible.builtin.assert:
+            that: confirm_restart | bool or (confirm | default('no')) == 'yes'
+            fail_msg: "No terminal for the confirmation prompt; rerun with -e confirm=yes"
+          when: maintenance_mode in ['full', 'drain']
+
         - name: Confirm maintenance action
           ansible.builtin.pause:
             prompt: >-
@@ -318,12 +324,13 @@
           changed_when: true
           failed_when: false
 
+        # Graceful only: force-deleting lets a replacement attach the RWO volume
+        # while the old kubelet may still write to it. Stuck pods are reported below.
         - name: Delete orphan pods
           ansible.builtin.command:
             cmd: >-
               kubectl delete pod -n {{ item.namespace }} {{ item.name }}
-              --grace-period=0
-              --force
+              --grace-period={{ grace_period }}
               --wait=false
               --ignore-not-found=true
           loop: "{{ _iscsi_restart.orphan_pods }}"

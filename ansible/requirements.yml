@@ -1,14 +1,15 @@
 ---
+# Exact pins so `just ansible init` is reproducible; Renovate bumps them.
 collections:
   - name: arensb.truenas
-    version: ">=1.14.0"
+    version: "2.0.3"
   - name: community.sops
-    version: ">=1.9.0"
+    version: "2.5.1"
   - name: community.general
-    version: ">=9.0.0"
+    version: "14.0.1"
   - name: ansible.posix
-    version: ">=1.6.0"
+    version: "2.2.2"
   - name: amazon.aws
-    version: ">=8.0.0"
+    version: "12.1.0"
   - name: community.aws
-    version: ">=8.0.0"
+    version: "12.0.0"
