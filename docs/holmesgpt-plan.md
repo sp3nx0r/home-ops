@@ -72,6 +72,13 @@ The old directory has only a stray `ocirepository.yaml` (the app was removed in 
 - Alertmanager gets an `alert-to-llm` receiver (`webhook_configs`, `send_resolved: false`) as a `continue: true` route on `severity=~warning|critical`, so the normal Discord alert still fires first.
 - CNP: ingress from Alertmanager and holmes-operator on `:8080`. Egress to holmes `:5050` and `discord.com`.
 
+### `o11y/holmes-discord/` (chat in `#holmes`)
+
+- Mention `@Holmes` in `#holmes` and the bot opens a thread from that message, asks `/api/chat` and replies there. Follow-ups in the thread need no mention and reuse Holmes's `conversation_history` (kept in memory for the last 20 threads; after a restart, mention Holmes once in an old thread to re-attach it without history).
+- Stdlib-only Python from a ConfigMap, like `alert-to-llm`: a minimal WebSocket client for the Discord gateway plus REST, so nothing is installed at runtime.
+- Guardrails: answers only `DISCORD_OWNER_ID`, only in `DISCORD_CHANNEL_ID` and its own threads. One question at a time (shared model). Replies send `allowed_mentions: {parse: []}` so model output can't ping anyone. The prompt allows GitHub writes only when the owner asks in the conversation.
+- Outbound only: no public endpoint. CNP egress to Holmes `:5050`, `discord.com` and `*.discord.gg`. `/healthz` fails when gateway heartbeats stop, so the liveness probe restarts a wedged session. `Recreate` strategy: one gateway session per token.
+
 ## TrueNAS and B2 access
 
 - **TrueNAS 25.10: no API toolset (dropped 2026-11-29).** The first version used a `type: http` toolset with a GET-only exact-path allowlist on `https://nas.${SECRET_DOMAIN}/api/v2.0/...`. Every call returned `403` with an empty body, even `/system/info`. The truenas-exporter's key (`prometheus` user, `truenas_readonly_administrators`) gets the same `403` on REST but works over the WebSocket API. In practice 25.10's REST API only serves full-admin keys, and REST is removed in 26.04 anyway. Full admin for an LLM agent is out. Until then Holmes uses truenas-exporter metrics (pool health, scrub, tasks, alerts, disk temperatures) and NAS syslog in Loki (`{host="themberchaud"}`).
@@ -87,6 +94,7 @@ The old directory has only a stray `ocirepository.yaml` (the app was removed in 
 2. Create the B2 read-only key (scope above).
 3. ~~Create the TrueNAS read-only API key.~~ Dropped with the TrueNAS toolset; the `holmes` NAS user and its key were deleted 2026-11-29.
 4. [x] Discord `#holmes` channel webhook (in `alert-to-llm-secret`).
+5. Discord bot for `holmes-discord`: create an application and bot in the Developer Portal, enable the **Message Content** privileged intent, and invite it with View Channel, Send Messages, Create Public Threads, Send Messages in Threads and Read Message History, limited to `#holmes`. Put the bot token, your user ID and the `#holmes` channel ID in `holmes-discord-secret` (`HOLMES_API_KEY` is already filled).
 
 ## Steps
 

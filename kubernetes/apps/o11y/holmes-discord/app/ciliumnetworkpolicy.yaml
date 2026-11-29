@@ -1,0 +1,44 @@
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/cilium.io/ciliumnetworkpolicy_v2.json
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: holmes-discord
+spec:
+  # Discord bot. Outbound only: the gateway WebSocket and REST API, and the
+  # Holmes API. No ingress beyond the floor (kubelet liveness probe).
+  endpointSelector:
+    matchLabels:
+      io.kubernetes.pod.namespace: o11y
+      app.kubernetes.io/name: holmes-discord
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: o11y
+            app: holmes
+      toPorts:
+        - ports:
+            - port: "5050"
+              protocol: TCP
+    # REST API, and the gateway (gateway.discord.gg; resume URLs use regional hosts)
+    - toFQDNs:
+        - matchName: discord.com
+        - matchName: gateway.discord.gg
+        - matchPattern: "*.discord.gg"
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
