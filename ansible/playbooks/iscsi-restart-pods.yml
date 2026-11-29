@@ -4,9 +4,9 @@
 # e2fsck recovery on restage (requires checkFilesystem in democratic-csi).
 #
 # Usage:
-#   task ansible:iscsi:drain     # pre-upgrade: scale down + save state
-#   task ansible:iscsi:restore   # post-upgrade: scale up from saved state
-#   task ansible:iscsi:restart   # all-in-one drain + restore (post-outage recovery)
+#   just ansible iscsi-drain     # pre-upgrade: scale down + save state
+#   just ansible iscsi-restore   # post-upgrade: scale up from saved state
+#   just ansible iscsi-restart   # all-in-one drain + restore (post-outage recovery)
 #
 - name: Manage workloads on iSCSI volumes
   hosts: localhost
@@ -47,7 +47,7 @@
           ansible.builtin.fail:
             msg: >-
               State file {{ state_file }} not found.
-              Run `task ansible:iscsi:drain` before restore.
+              Run `just ansible iscsi-drain` before restore.
           when: not _state_stat.stat.exists
 
         - name: Read maintenance state file

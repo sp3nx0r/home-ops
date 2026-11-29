@@ -65,10 +65,10 @@ The nginx proxy, exporter, and Kubernetes integration are backend-agnostic.
 
 ```bash
 # Switch to whisper.cpp (GPU-accelerated)
-task ansible:ms-s1 -- --tags stt -e stt_backend=whisper-cpp
+just ansible ms-s1 --tags stt -e stt_backend=whisper-cpp
 
 # Switch back to Speaches (CPU)
-task ansible:ms-s1 -- --tags stt -e stt_backend=speaches
+just ansible ms-s1 --tags stt -e stt_backend=speaches
 ```
 
 Or permanently: set `stt_backend: whisper-cpp` in
@@ -188,7 +188,7 @@ GPU tuning, Kubernetes routing, monitoring, and security).
 ## Usage
 
 ```bash
-task ansible:ms-s1 -- --tags stt          # deploy/update STT stack
-task ansible:ms-s1:dry-run -- --tags stt   # check mode
-task ansible:ms-s1 -- --tags stt -e stt_backend=whisper-cpp  # switch backend
+just ansible ms-s1 --tags stt          # deploy/update STT stack
+just ansible ms-s1-dry-run --tags stt   # check mode
+just ansible ms-s1 --tags stt -e stt_backend=whisper-cpp  # switch backend
 ```

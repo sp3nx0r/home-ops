@@ -6,8 +6,8 @@
 # enabled by default.
 #
 # Usage:
-#   task ansible:backblaze:delete-prefix -- -e b2_target_bucket=sp3nx0r-backups-workstation -e b2_delete_prefix=workstations/vassago
-#   task ansible:backblaze:delete-prefix -- -e b2_target_bucket=sp3nx0r-backups-workstation -e b2_delete_prefix=workstations/vassago -e b2_delete_dry_run=false
+#   just ansible backblaze-delete-prefix -e b2_target_bucket=sp3nx0r-backups-workstation -e b2_delete_prefix=workstations/vassago
+#   just ansible backblaze-delete-prefix -e b2_target_bucket=sp3nx0r-backups-workstation -e b2_delete_prefix=workstations/vassago -e b2_delete_dry_run=false
 #
 - name: Delete Backblaze B2 prefix
   hosts: backblaze

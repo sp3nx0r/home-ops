@@ -8,8 +8,8 @@
 # preventing drift from manual console changes.
 #
 # Usage:
-#   task ansible:backblaze
-#   task ansible:backblaze:dry-run
+#   just ansible backblaze
+#   just ansible backblaze-dry-run
 #
 - name: Configure Backblaze B2 buckets
   hosts: backblaze

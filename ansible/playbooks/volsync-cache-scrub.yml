@@ -12,9 +12,9 @@
 # controller (VolSync re-syncs overdue sources).
 #
 # Usage:
-#   task ansible:volsync:cache-scrub
+#   just ansible volsync-cache-scrub
 #   # limit to specific sources (space/comma-separated app names):
-#   task ansible:volsync:cache-scrub -- -e 'only=qui,pocket-id'
+#   just ansible volsync-cache-scrub -e 'only=qui,pocket-id'
 #
 - name: Scrub VolSync Kopia cache PVCs
   hosts: localhost

@@ -2,7 +2,7 @@
 # Reset failed VolSync source backup state and trigger a fresh source run.
 #
 # Usage:
-#   task volsync:reset-source NS=<namespace> APP=<app>
+#   just volsync reset-source <app> <namespace>
 #
 - name: Reset VolSync source backup state
   hosts: localhost

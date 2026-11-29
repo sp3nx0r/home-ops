@@ -105,7 +105,7 @@ pod logs.
 Reset only the affected VolSync source state and trigger a fresh backup:
 
 ```bash
-task volsync:reset-source NS=<namespace> APP=<app>
+just volsync reset-source <app> <namespace>
 ```
 
 This runs `ansible/playbooks/volsync-reset-source.yml`. The playbook deletes

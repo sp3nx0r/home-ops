@@ -55,10 +55,10 @@ Generate a B2 application key that can manage all backup buckets:
 ### Usage
 
 ```bash
-task ansible:backblaze              # apply
-task ansible:backblaze:dry-run      # check mode
-task ansible:backblaze -- --tags versioning   # just versioning
-task ansible:backblaze -- --tags lifecycle    # just lifecycle rules
+just ansible backblaze              # apply
+just ansible backblaze-dry-run      # check mode
+just ansible backblaze --tags versioning   # just versioning
+just ansible backblaze --tags lifecycle    # just lifecycle rules
 ```
 
 ### Purge previous versions
@@ -68,14 +68,14 @@ versions under a bucket prefix. It is dry-run by default and requires an
 explicit bucket and prefix:
 
 ```bash
-task ansible:backblaze:purge-versions -- -e b2_target_bucket=sp3nx0r-media -e b2_purge_prefix=downloads/qbittorrent
-task ansible:backblaze:purge-versions -- -e b2_target_bucket=sp3nx0r-media -e b2_purge_prefix=downloads/qbittorrent -e b2_purge_dry_run=false
+just ansible backblaze-purge-versions -e b2_target_bucket=sp3nx0r-media -e b2_purge_prefix=downloads/qbittorrent
+just ansible backblaze-purge-versions -e b2_target_bucket=sp3nx0r-media -e b2_purge_prefix=downloads/qbittorrent -e b2_purge_dry_run=false
 ```
 
 Delete markers are not removed unless requested:
 
 ```bash
-task ansible:backblaze:purge-versions -- \
+just ansible backblaze-purge-versions \
   -e b2_target_bucket=sp3nx0r-media \
   -e b2_purge_prefix=downloads/qbittorrent \
   -e b2_purge_delete_markers=true \
@@ -89,8 +89,8 @@ entirely, including current versions, previous versions, and delete markers.
 It is dry-run by default and requires an explicit bucket and prefix:
 
 ```bash
-task ansible:backblaze:delete-prefix -- -e b2_target_bucket=sp3nx0r-backups-workstation -e b2_delete_prefix=workstations/vassago
-task ansible:backblaze:delete-prefix -- -e b2_target_bucket=sp3nx0r-backups-workstation -e b2_delete_prefix=workstations/vassago -e b2_delete_dry_run=false
+just ansible backblaze-delete-prefix -e b2_target_bucket=sp3nx0r-backups-workstation -e b2_delete_prefix=workstations/vassago
+just ansible backblaze-delete-prefix -e b2_target_bucket=sp3nx0r-backups-workstation -e b2_delete_prefix=workstations/vassago -e b2_delete_dry_run=false
 ```
 
 ---
@@ -204,26 +204,26 @@ Decryption requires the age key at the repo root (`age.key`) or
 
 ```bash
 # Full run — configure everything
-task ansible:configure
+just ansible nas
 
 # Run specific sections only
-task ansible:configure -- --tags system
-task ansible:configure -- --tags ntp
-task ansible:configure -- --tags sysctl
-task ansible:configure -- --tags users
-task ansible:configure -- --tags services
-task ansible:configure -- --tags datasets
-task ansible:configure -- --tags nfs
-task ansible:configure -- --tags snapshots
-task ansible:configure -- --tags smart
-task ansible:configure -- --tags scrub
-task ansible:configure -- --tags ups
+just ansible nas --tags system
+just ansible nas --tags ntp
+just ansible nas --tags sysctl
+just ansible nas --tags users
+just ansible nas --tags services
+just ansible nas --tags datasets
+just ansible nas --tags nfs
+just ansible nas --tags snapshots
+just ansible nas --tags smart
+just ansible nas --tags scrub
+just ansible nas --tags ups
 
 # Dry run — see what would change
-task ansible:configure:dry-run
+just ansible nas-dry-run
 
 # Lint
-task ansible:lint
+just ansible lint
 ```
 
 ## Known quirks
@@ -253,7 +253,7 @@ When replacing the temporary drives with permanent ones:
     ```
 5. Re-run the playbook:
     ```bash
-    task ansible:configure
+    just ansible nas
     ```
 
 This creates the additional Phase 2 datasets (ceph backups, client backups,

@@ -276,9 +276,9 @@ Defined in `kubernetes/apps/o11y/kube-prometheus-stack/app/prometheusrule.yaml`:
 ### Ansible Deployment
 
 ```bash
-task ansible:ms-s1 -- --tags ollama   # deploy/update Ollama + exporter
-task ansible:ms-s1 -- --tags models   # pull models only
-task ansible:ms-s1:dry-run -- --tags ollama  # check mode
+just ansible ms-s1 --tags ollama   # deploy/update Ollama + exporter
+just ansible ms-s1 --tags models   # pull models only
+just ansible ms-s1-dry-run --tags ollama  # check mode
 ```
 
 ### Installation Method
@@ -294,7 +294,7 @@ Renovate manages version bumps via the `github-releases` datasource comment in v
 
 1. Renovate opens a PR bumping `ollama_version` in `vars.yml`
 2. Merge the PR
-3. Run `task ansible:ms-s1 -- --tags ollama`
+3. Run `just ansible ms-s1 --tags ollama`
 4. Ollama restarts with the new binary; models remain cached
 
 ## Resiliency

@@ -6,8 +6,8 @@
 # management. Dry-run is enabled by default.
 #
 # Usage:
-#   task ansible:backblaze:purge-versions -- -e b2_target_bucket=sp3nx0r-media -e b2_purge_prefix=downloads/qbittorrent
-#   task ansible:backblaze:purge-versions -- -e b2_target_bucket=sp3nx0r-media -e b2_purge_prefix=downloads/qbittorrent -e b2_purge_dry_run=false
+#   just ansible backblaze-purge-versions -e b2_target_bucket=sp3nx0r-media -e b2_purge_prefix=downloads/qbittorrent
+#   just ansible backblaze-purge-versions -e b2_target_bucket=sp3nx0r-media -e b2_purge_prefix=downloads/qbittorrent -e b2_purge_dry_run=false
 #
 - name: Purge Backblaze B2 previous versions
   hosts: backblaze
