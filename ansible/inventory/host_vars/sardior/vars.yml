@@ -56,10 +56,15 @@ ollama_models:
 
 # -- llama.cpp + llama-swap (coding agents) --------------------------------
 # Plan and sizing: docs/sardior-coding-models-plan.md
+# Renovate bumps the versions only; refresh the digests with
+#   gh api repos/<owner>/<repo>/releases/tags/<tag> -q '.assets[] | "\(.name) \(.digest)"'
+# A stale digest fails the download closed.
 # renovate: datasource=github-releases depName=ggml-org/llama.cpp
 llama_cpp_version: b12845
+llama_cpp_sha256: ac8bd88c03ee9b7507ac63132d95919b2ab6b7fb76a7f861404c95c74912018c # ubuntu-vulkan-x64
 # renovate: datasource=github-releases depName=mostlygeek/llama-swap
 llama_swap_version: v277
+llama_swap_sha256: 4491652acd9d43c6858a3bdc41a6dfd45b991aef75f654f227da689ff1c08d40 # linux_amd64
 llama_user: llama
 llama_install_path: /opt/llama
 llama_models_path: /opt/llama/models

@@ -1502,17 +1502,29 @@
         mode: "0755"
       loop:
         - "{{ llama_install_path }}"
+        - "{{ llama_install_path }}/dl"
         - "{{ llama_models_path }}"
         - /etc/llama-swap
       tags: [llama]
 
-    - name: Install llama.cpp Vulkan build
+    - name: Download llama.cpp Vulkan build
       vars:
         _base: "https://github.com/ggml-org/llama.cpp/releases/download"
+      ansible.builtin.get_url:
+        url: "{{ _base }}/{{ llama_cpp_version }}/llama-{{ llama_cpp_version }}-bin-ubuntu-vulkan-x64.tar.gz"
+        dest: "{{ llama_install_path }}/dl/llama-{{ llama_cpp_version }}-vulkan.tar.gz"
+        checksum: "sha256:{{ llama_cpp_sha256 }}"
+        mode: "0644"
+      tags: [llama]
+
+    - name: Install llama.cpp Vulkan build
       ansible.builtin.unarchive:
-        src: "{{ _base }}/{{ llama_cpp_version }}/llama-{{ llama_cpp_version }}-bin-ubuntu-vulkan-x64.tar.gz"
+        src: "{{ llama_install_path }}/dl/llama-{{ llama_cpp_version }}-vulkan.tar.gz"
         dest: "{{ llama_install_path }}"
         remote_src: true
+        owner: root
+        group: root
+        extra_opts: [--no-same-owner]
         creates: "{{ llama_install_path }}/llama-{{ llama_cpp_version }}/llama-server"
       tags: [llama]
 
@@ -1533,15 +1545,26 @@
       failed_when: false
       tags: [llama]
 
-    - name: Install llama-swap
+    - name: Download llama-swap
       vars:
         _base: "https://github.com/mostlygeek/llama-swap/releases/download"
         _file: "llama-swap_{{ llama_swap_version[1:] }}_linux_amd64.tar.gz"
+      ansible.builtin.get_url:
+        url: "{{ _base }}/{{ llama_swap_version }}/{{ _file }}"
+        dest: "{{ llama_install_path }}/dl/{{ _file }}"
+        checksum: "sha256:{{ llama_swap_sha256 }}"
+        mode: "0644"
+      tags: [llama]
+
+    - name: Install llama-swap
       ansible.builtin.unarchive:
-        src: "{{ _base }}/{{ llama_swap_version }}/{{ _file }}"
+        src: "{{ llama_install_path }}/dl/llama-swap_{{ llama_swap_version[1:] }}_linux_amd64.tar.gz"
         dest: /usr/local/bin
         remote_src: true
         include: [llama-swap]
+        owner: root
+        group: root
+        extra_opts: [--no-same-owner]
         mode: "0755"
       when: >-
         _llama_swap_version.rc != 0 or
@@ -1694,12 +1717,17 @@
           server {
               listen {{ llama_swap_metrics_listen }};
 
+              # Exact paths with fixed upstream URIs; the raw request URI is never forwarded.
               location = /metrics {
+                  limit_except GET { deny all; }
                   proxy_pass http://{{ llama_swap_listen }}/metrics;
               }
-              location ~ ^/upstream/[A-Za-z0-9._-]+/metrics$ {
-                  proxy_pass http://{{ llama_swap_listen }};
+          {% for id in llama_swap_models %}
+              location = /upstream/{{ id }}/metrics {
+                  limit_except GET { deny all; }
+                  proxy_pass http://{{ llama_swap_listen }}/upstream/{{ id }}/metrics;
               }
+          {% endfor %}
               location / {
                   return 404;
               }
