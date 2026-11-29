@@ -30,13 +30,13 @@ spec:
             envFrom:
               - secretRef:
                   name: truenas-exporter-secret
+            # Single-threaded server: /healthz queues behind /metrics, which waits on the collect lock
             probes:
               liveness: &probes
                 enabled: true
                 custom: true
                 spec:
-                  httpGet:
-                    path: /healthz
+                  tcpSocket:
                     port: &port 9108
                   initialDelaySeconds: 10
                   periodSeconds: 30
@@ -75,4 +75,5 @@ spec:
         endpoints:
           - port: http
             interval: 30s
-            scrapeTimeout: 15s
+            # /metrics waits out an in-progress TrueNAS collection (~11-15s)
+            scrapeTimeout: 25s

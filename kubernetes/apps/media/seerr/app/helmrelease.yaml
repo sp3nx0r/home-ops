@@ -26,19 +26,27 @@ spec:
             envFrom:
               - secretRef:
                   name: seerr-secret
+            # /api/v1/status blocks on a GitHub release check; a WAN blip got the pod killed
             probes:
-              liveness: &probes
+              liveness:
+                enabled: true
+                custom: true
+                spec:
+                  tcpSocket:
+                    port: *port
+                  periodSeconds: 10
+                  timeoutSeconds: 5
+                  failureThreshold: 3
+              readiness:
                 enabled: true
                 custom: true
                 spec:
                   httpGet:
-                    path: /api/v1/status
+                    path: /api/v1/settings/public
                     port: *port
-                  initialDelaySeconds: 0
                   periodSeconds: 10
                   timeoutSeconds: 5
                   failureThreshold: 3
-              readiness: *probes
             resources:
               requests:
                 cpu: 10m
