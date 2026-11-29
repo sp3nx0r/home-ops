@@ -33,6 +33,9 @@ spec:
         value: "131072"
       - name: OVERRIDE_MAX_OUTPUT_TOKEN
         value: "16384"
+      # Default for requests without a model (operator checks); otherwise Holmes picks gpt-5.4.
+      - name: MODEL
+        value: qwen-fast
       # The periodic toolset status refresh errors every cycle without it.
       - name: CLUSTER_NAME
         value: securimancy
