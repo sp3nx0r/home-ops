@@ -45,9 +45,13 @@ filter:
       - roles
       - rolebindings
     user.username: system:serviceaccount:volsync-system:volsync
-  # tuppr creates one Job per node for each Talos/Kubernetes upgrade.
+  # tuppr creates/deletes one Job per node in its own namespace for each Talos/Kubernetes upgrade.
   op_tuppr_upgrade_jobs:
     objectRef.resource: jobs
+    objectRef.namespace: system-upgrade
+    verb:
+      - create
+      - delete
     user.username: system:serviceaccount:system-upgrade:tuppr
   # Prometheus Operator renders Prometheus/Alertmanager config and web-config Secrets.
   op_prometheus_operator_secrets:
