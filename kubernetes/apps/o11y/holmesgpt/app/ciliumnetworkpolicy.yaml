@@ -73,6 +73,15 @@ spec:
         - ports:
             - port: "8000"
               protocol: TCP
+    # Health check results to the alert-to-llm webhook destination
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: o11y
+            app.kubernetes.io/name: alert-to-llm
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
     # sardior llama-swap via llama.${SECRET_DOMAIN} (envoy-internal VIP -> :10443)
     - toEndpoints:
         - matchLabels:

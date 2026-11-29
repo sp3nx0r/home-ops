@@ -36,6 +36,10 @@ HOLMES_TIMEOUT = int(os.environ.get("HOLMES_TIMEOUT", "600"))
 LISTEN_PORT = int(os.environ.get("LISTEN_PORT", "8080"))
 STATE_DIR = os.environ.get("STATE_DIR", "/data")
 IDLE_CLOSE_DAYS = int(os.environ.get("IDLE_CLOSE_DAYS", "7"))
+# Saved history is trimmed so a thread stays well inside the 128K model context:
+# Holmes's own compaction can't summarise a history that already overflows it.
+MAX_TOOL_CHARS = int(os.environ.get("MAX_TOOL_CHARS", "2000"))
+MAX_HISTORY_CHARS = int(os.environ.get("MAX_HISTORY_CHARS", "200000"))
 STOP_WORDS = {"stop", "done", "close", "ack"}
 ACK_EMOJI = "✅"
 
@@ -193,11 +197,32 @@ def sweep():
 # --- Holmes ------------------------------------------------------------------
 
 
+def trim(history):
+    # Cap each tool output, then drop the oldest whole turns (from one user
+    # message to the next) until the history fits; the system message stays.
+    if not history:
+        return history
+    out = []
+    for m in history:
+        c = m.get("content")
+        if m.get("role") == "tool" and isinstance(c, str) and len(c) > MAX_TOOL_CHARS:
+            m = {**m, "content": c[:MAX_TOOL_CHARS] + "\n…[truncated; re-run the tool for full output]"}
+        out.append(m)
+    size = lambda h: len(json.dumps(h))  # noqa: E731
+    while size(out) > MAX_HISTORY_CHARS:
+        users = [i for i, m in enumerate(out) if m.get("role") == "user"]
+        if len(users) < 2:
+            break
+        out = out[:1] + out[users[1]:]
+    return out
+
+
+
 def ask(tid, question):
     history = threads[tid].get("history")
     body = {"ask": question, "model": HOLMES_MODEL}
     if history:
-        body["conversation_history"] = history
+        body["conversation_history"] = trim(history)
     else:
         body["additional_system_prompt"] = SYSTEM_PROMPT
     req = urllib.request.Request(
@@ -226,7 +251,7 @@ def worker():
             footer = f"\n-# {tools} tool calls · {time.time() - started:.0f}s · {HOLMES_MODEL}"
             send(tid, (resp.get("analysis") or "(empty answer)") + footer)
             with lock:
-                threads[tid]["history"] = resp.get("conversation_history") or threads[tid].get("history")
+                threads[tid]["history"] = trim(resp.get("conversation_history") or threads[tid].get("history"))
             print(f"answered thread={tid} tools={tools} secs={time.time() - started:.0f}", flush=True)
         except Exception as e:  # noqa: BLE001 - report every failure in the thread
             print(f"holmes failed thread={tid}: {e}", flush=True)

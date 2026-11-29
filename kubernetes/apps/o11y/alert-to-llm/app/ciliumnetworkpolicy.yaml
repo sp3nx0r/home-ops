@@ -19,6 +19,10 @@ spec:
         - matchLabels:
             io.kubernetes.pod.namespace: o11y
             app.kubernetes.io/name: holmes-operator
+        # Holmes itself POSTs health check results to the webhook destination.
+        - matchLabels:
+            io.kubernetes.pod.namespace: o11y
+            app: holmes
       toPorts:
         - ports:
             - port: "8080"

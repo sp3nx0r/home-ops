@@ -23,6 +23,8 @@ spec:
             env:
               HOLMES_URL: http://holmesgpt-holmes.o11y.svc.cluster.local/api/chat
               HOLMES_MODEL: qwen-fast
+              # Matches alert-to-llm: compaction on a long thread can take several minutes.
+              HOLMES_TIMEOUT: "1200"
               LISTEN_PORT: "8080"
               STATE_DIR: /data
             envFrom:
