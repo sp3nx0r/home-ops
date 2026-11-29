@@ -95,7 +95,11 @@
     mode: "0640" # holds the API key; nginx reads it as root
     content: |
       server {
+      {% if ms_s1_backend_plaintext %}
           listen {{ ollama_proxy_listen }};
+      {% endif %}
+          listen {{ ollama_proxy_tls_listen }} ssl;
+          include /etc/nginx/snippets/sardior-mtls.conf;
 
           location / {
               if ($http_authorization != "Bearer {{ ollama_api_key }}") {
@@ -141,14 +145,26 @@
     content: |
       {% if item.allowed_host is defined %}
       server {
+      {% if ms_s1_backend_plaintext %}
           listen {{ item.listen }} default_server;
+      {% endif %}
+      {% if item.tls_listen is defined %}
+          listen {{ item.tls_listen }} ssl default_server;
+          include /etc/nginx/snippets/sardior-mtls.conf;
+      {% endif %}
           server_name _;
           return 444;
       }
 
       {% endif %}
       server {
+      {% if ms_s1_backend_plaintext %}
           listen {{ item.listen }};
+      {% endif %}
+      {% if item.tls_listen is defined %}
+          listen {{ item.tls_listen }} ssl;
+          include /etc/nginx/snippets/sardior-mtls.conf;
+      {% endif %}
       {% if item.allowed_host is defined %}
           server_name {{ item.allowed_host }};
       {% endif %}

@@ -20,6 +20,7 @@
 #   just ansible ms-s1 --tags llama       # only llama.cpp / llama-swap tasks
 #   just ansible ms-s1 --tags models      # only pull/download models
 #   just ansible ms-s1 --tags firewall    # only the nftables ruleset
+#   just ansible ms-s1 --tags mtls        # only the backend mTLS PKI
 #
 - name: Configure MS-S1 MAX (Ubuntu 26.04 + Ollama)
   hosts: sardior
@@ -32,6 +33,8 @@
     - name: Hardware - GRUB, ROCm GPU, SFP+ NIC, NIC recovery, watchdog, NUT client
       ansible.builtin.import_tasks: tasks/ms-s1/hardware.yml
 
+    - name: Backend mTLS - sardior CA, nginx server cert, client CA, expiry metric
+      ansible.builtin.import_tasks: tasks/ms-s1/mtls.yml
     - name: Ollama - service, nginx API-key proxy, model pulls
       ansible.builtin.import_tasks: tasks/ms-s1/ollama.yml
 
@@ -63,6 +66,12 @@
         daemon_reload: true
       listen: restart ollama
 
+    # Runs first: a bad config fails the play and the running nginx keeps serving.
+    - name: Validate nginx config
+      ansible.builtin.command:
+        cmd: nginx -t
+      changed_when: false
+      listen: restart nginx
     - name: Restart nginx
       ansible.builtin.systemd:
         name: nginx
@@ -173,6 +182,12 @@
       when: not ansible_check_mode # unit does not exist yet on a first dry run
       listen: restart llama-swap
 
+    # Runs first: a bad config fails the play and the running nginx keeps serving.
+    - name: Validate nginx config
+      ansible.builtin.command:
+        cmd: nginx -t
+      changed_when: false
+      listen: restart nginx
     - name: Restart nginx
       ansible.builtin.systemd:
         name: nginx

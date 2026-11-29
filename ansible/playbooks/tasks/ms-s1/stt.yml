@@ -328,7 +328,11 @@
       }
 
       server {
+      {% if ms_s1_backend_plaintext %}
           listen {{ stt_proxy_listen }};
+      {% endif %}
+          listen {{ stt_proxy_tls_listen }} ssl;
+          include /etc/nginx/snippets/sardior-mtls.conf;
 
           location / {
               if ($http_authorization != "Bearer {{ speaches_api_key }}") {

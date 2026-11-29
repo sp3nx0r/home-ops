@@ -1,0 +1,206 @@
+---
+# ===== Backend mTLS (envoy-internal -> sardior) ===========================
+# sardior runs its own small CA for the nginx server cert; the CA key stays
+# here. Clients must present a cert from the cluster's cert-manager CA.
+# Plan: docs/sardior-backend-mtls-plan.md
+
+- name: Create mTLS directory
+  ansible.builtin.file:
+    path: "{{ ms_s1_mtls_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  tags: [mtls, nginx]
+
+- name: Generate sardior server CA key
+  community.crypto.openssl_privatekey:
+    path: "{{ ms_s1_mtls_dir }}/server-ca.key"
+    type: ECC
+    curve: secp256r1
+    mode: "0600"
+  tags: [mtls, nginx]
+
+- name: Build sardior server CA CSR
+  community.crypto.openssl_csr_pipe:
+    privatekey_path: "{{ ms_s1_mtls_dir }}/server-ca.key"
+    common_name: sardior server CA
+    use_common_name_for_san: false
+    basic_constraints: ["CA:TRUE", "pathlen:0"]
+    basic_constraints_critical: true
+    key_usage: [keyCertSign, cRLSign]
+    key_usage_critical: true
+  register: _mtls_ca_csr
+  changed_when: false
+  tags: [mtls, nginx]
+
+- name: Issue sardior server CA certificate
+  community.crypto.x509_certificate:
+    path: "{{ ms_s1_mtls_dir }}/server-ca.crt"
+    csr_content: "{{ _mtls_ca_csr.csr }}"
+    privatekey_path: "{{ ms_s1_mtls_dir }}/server-ca.key"
+    provider: selfsigned
+    selfsigned_not_after: "+3650d" # 10y; pinned in the cluster's sardior-server-ca ConfigMap
+    mode: "0644"
+  tags: [mtls, nginx]
+
+- name: Generate nginx server key
+  community.crypto.openssl_privatekey:
+    path: "{{ ms_s1_mtls_dir }}/server.key"
+    type: ECC
+    curve: secp256r1
+    mode: "0600"
+  tags: [mtls, nginx]
+
+- name: Build nginx server CSR
+  community.crypto.openssl_csr_pipe:
+    privatekey_path: "{{ ms_s1_mtls_dir }}/server.key"
+    common_name: "{{ ms_s1_mtls_server_name }}"
+    subject_alt_name:
+      - "DNS:{{ ms_s1_mtls_server_name }}"
+      - "IP:{{ ms_s1_host_ip }}"
+    basic_constraints: ["CA:FALSE"]
+    key_usage: [digitalSignature]
+    extended_key_usage: [serverAuth]
+  register: _mtls_server_csr
+  changed_when: false
+  tags: [mtls, nginx]
+
+- name: Check nginx server certificate validity
+  community.crypto.x509_certificate_info:
+    path: "{{ ms_s1_mtls_dir }}/server.crt"
+    valid_at:
+      renew: "+60d"
+  register: _mtls_server_info
+  failed_when: false
+  tags: [mtls, nginx]
+
+- name: Issue nginx server certificate
+  community.crypto.x509_certificate:
+    path: "{{ ms_s1_mtls_dir }}/server.crt"
+    csr_content: "{{ _mtls_server_csr.csr }}"
+    provider: ownca
+    ownca_path: "{{ ms_s1_mtls_dir }}/server-ca.crt"
+    ownca_privatekey_path: "{{ ms_s1_mtls_dir }}/server-ca.key"
+    ownca_not_after: "+365d"
+    # Re-issue when it expires within 60 days (or is missing).
+    force: "{{ not (_mtls_server_info.valid_at.renew | default(false)) }}"
+    mode: "0644"
+  notify: restart nginx
+  tags: [mtls, nginx]
+
+- name: Install the cluster client CA certificate
+  ansible.builtin.copy:
+    src: sardior-mtls-client-ca.crt
+    dest: "{{ ms_s1_mtls_dir }}/client-ca.crt"
+    mode: "0644"
+  notify: restart nginx
+  tags: [mtls, nginx]
+
+- name: Configure nginx mTLS snippet
+  ansible.builtin.copy:
+    dest: /etc/nginx/snippets/sardior-mtls.conf
+    mode: "0644"
+    content: |
+      # Managed by Ansible (tasks/ms-s1/mtls.yml). Included by every TLS listener.
+      ssl_certificate {{ ms_s1_mtls_dir }}/server.crt;
+      ssl_certificate_key {{ ms_s1_mtls_dir }}/server.key;
+      ssl_protocols TLSv1.3;
+      ssl_client_certificate {{ ms_s1_mtls_dir }}/client-ca.crt;
+      ssl_verify_client on;
+      ssl_verify_depth 1;
+      ssl_session_cache shared:sardior_mtls:1m;
+  notify: restart nginx
+  tags: [mtls, nginx]
+
+- name: Read sardior server CA certificate
+  ansible.builtin.slurp:
+    src: "{{ ms_s1_mtls_dir }}/server-ca.crt"
+  register: _mtls_ca_pem
+  tags: [mtls, nginx]
+
+- name: Check the cluster pins the current sardior server CA
+  vars:
+    _pinned: "{{ playbook_dir }}/../../kubernetes/apps/default/sardior-mtls/app/sardior-server-ca.crt"
+  ansible.builtin.assert:
+    that: (_mtls_ca_pem.content | b64decode | trim) == (lookup('ansible.builtin.file', _pinned) | trim)
+    fail_msg: >-
+      {{ _pinned }} does not match {{ ms_s1_mtls_dir }}/server-ca.crt on sardior.
+      Copy the host's CA certificate into the repo and let Flux update the
+      sardior-server-ca ConfigMap, or envoy-internal will reject sardior.
+    quiet: true
+  when: _pinned is file
+  tags: [mtls, nginx]
+
+# -- Expiry metric (node-exporter textfile collector) --
+
+- name: Create node-exporter textfile directory
+  ansible.builtin.file:
+    path: /var/lib/node_exporter/textfile
+    state: directory
+    mode: "0755"
+  tags: [mtls, monitoring]
+
+- name: Deploy certificate expiry exporter script
+  ansible.builtin.copy:
+    dest: /usr/local/sbin/sardior-cert-expiry
+    mode: "0755"
+    content: |
+      #!/bin/sh
+      # Managed by Ansible. Writes mTLS cert expiry for node-exporter.
+      set -eu
+      out=/var/lib/node_exporter/textfile/sardior_tls.prom
+      tmp=$(mktemp "$out.XXXXXX")
+      for c in server server-ca client-ca; do
+        end=$(openssl x509 -enddate -noout -in "{{ ms_s1_mtls_dir }}/$c.crt" | cut -d= -f2)
+        printf 'sardior_tls_cert_not_after_seconds{cert="%s"} %s\n' "$c" "$(date -d "$end" +%s)"
+      done > "$tmp"
+      chmod 0644 "$tmp"
+      mv "$tmp" "$out"
+  tags: [mtls, monitoring]
+
+- name: Deploy certificate expiry exporter units
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    mode: "0644"
+    content: "{{ item.content }}"
+  loop:
+    - name: sardior-cert-expiry.service
+      content: |
+        [Unit]
+        Description=Export sardior mTLS certificate expiry
+
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/sbin/sardior-cert-expiry
+    - name: sardior-cert-expiry.timer
+      content: |
+        [Unit]
+        Description=Daily sardior mTLS certificate expiry export
+
+        [Timer]
+        OnCalendar=daily
+        OnBootSec=2min
+        Persistent=true
+
+        [Install]
+        WantedBy=timers.target
+  loop_control:
+    label: "{{ item.name }}"
+  tags: [mtls, monitoring]
+
+- name: Enable certificate expiry timer
+  ansible.builtin.systemd:
+    name: sardior-cert-expiry.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+  tags: [mtls, monitoring]
+
+- name: Export certificate expiry now
+  ansible.builtin.systemd:
+    name: sardior-cert-expiry.service
+    state: started
+  changed_when: false
+  when: not ansible_check_mode
+  tags: [mtls, monitoring]

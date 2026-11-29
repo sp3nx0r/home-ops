@@ -40,7 +40,8 @@
       [Service]
       Type=simple
       ExecStart=/usr/local/bin/node_exporter \
-        --web.listen-address=:{{ node_exporter_port }}
+        --web.listen-address=:{{ node_exporter_port }} \
+        --collector.textfile.directory=/var/lib/node_exporter/textfile
       Restart=always
       RestartSec=10
 

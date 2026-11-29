@@ -72,6 +72,7 @@ llama_swap_listen: 127.0.0.1:8090
 # Required by nginx, llama-swap and llama-server alike (same key as Ollama for now).
 llama_swap_api_key: "{{ ollama_api_key }}"
 llama_swap_proxy_listen: "{{ ms_s1_host_ip }}:11437"
+llama_swap_proxy_tls_listen: "{{ ms_s1_host_ip }}:11447"
 llama_swap_metrics_listen: "{{ ms_s1_host_ip }}:8002"
 # GGUFs pinned to a repo revision and verified by sha256 (the HF LFS oid).
 llama_model_files:
@@ -134,15 +135,27 @@ bun_version: bun-v1.3.14
 # -- Nginx API proxy (optional) --------------------------------------------
 ollama_nginx_proxy: true
 ollama_proxy_listen: "{{ ms_s1_host_ip }}:11435"
+ollama_proxy_tls_listen: "{{ ms_s1_host_ip }}:11445"
 ms_s1_nginx_targets:
   - name: dnd-8765
     listen: "{{ ms_s1_host_ip }}:8765"
+    tls_listen: "{{ ms_s1_host_ip }}:18765"
     upstream: http://127.0.0.1:8765
     allowed_host: dnd.{{ ms_s1_domain }}
   - name: dnd-5173
     listen: "{{ ms_s1_host_ip }}:5173"
+    tls_listen: "{{ ms_s1_host_ip }}:15173"
     upstream: http://127.0.0.1:5173
     allowed_host: dnd.{{ ms_s1_domain }}
+
+# -- Backend mTLS (envoy-internal -> sardior) ---------------------------------
+# Plan: docs/sardior-backend-mtls-plan.md. Each proxied service also listens on
+# a TLS port that requires envoy-internal's client cert (cert-manager CA; public
+# cert in playbooks/files). sardior's own CA key never leaves ms_s1_mtls_dir.
+ms_s1_mtls_dir: /etc/nginx/mtls
+ms_s1_mtls_server_name: sardior.internal
+# Plaintext listeners; keep true until the routes use the TLS Backends.
+ms_s1_backend_plaintext: true
 
 # -- DND LLM game -----------------------------------------------------------
 dnd_llm_game_service_name: dnd-llm-game
@@ -182,6 +195,7 @@ whisper_cpp_threads: 12
 stt_local_port: 8200
 stt_nginx_proxy: true
 stt_proxy_listen: "{{ ms_s1_host_ip }}:11436"
+stt_proxy_tls_listen: "{{ ms_s1_host_ip }}:11446"
 stt_exporter_port: 8201
 
 # -- Host sysctls -----------------------------------------------------------

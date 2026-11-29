@@ -19,6 +19,11 @@
       - "{{ nginx_exporter_port }}"
       - "{{ llama_swap_metrics_listen.split(':') | last }}"
       - "{{ llama_swap_proxy_listen.split(':') | last }}"
+      # Backend mTLS listeners: only envoy-internal (node IPs) needs them.
+      - "{{ ollama_proxy_tls_listen.split(':') | last }}"
+      - "{{ stt_proxy_tls_listen.split(':') | last }}"
+      - "{{ llama_swap_proxy_tls_listen.split(':') | last }}"
+      - "{{ ms_s1_nginx_targets | selectattr('tls_listen', 'defined') | map(attribute='tls_listen') | map('split', ':') | map('last') | join(', ') }}"
   ansible.builtin.copy:
     dest: /etc/nftables.conf
     mode: "0644"
