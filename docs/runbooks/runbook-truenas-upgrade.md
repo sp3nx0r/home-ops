@@ -147,16 +147,8 @@ boot init script normally restores it; if not, the playbook re-runs that script,
 if the table is still missing it starts NFS, holds iSCSI back and fails with
 instructions (`just ansible nas --tags firewall`, then rerun `nas-unlock`).
 
-Verify:
-
-```bash
-ssh truenas_admin@192.168.5.40 \
-  'midclt call pool.dataset.query '"'"'[["locked", "=", true]]'"'"' | jq length'
-# Expected: 0
-
-ssh truenas_admin@192.168.5.40 'midclt call service.query | jq ".[] | select(.service==\"iscsitarget\" or .service==\"nfs\") | {service, state}"'
-# Expected: state RUNNING for both
-```
+No separate verify step: `just ansible iscsi-restore` checks this before it
+scales anything up.
 
 ### Phase 4 — Restore iSCSI workloads (post-upgrade)
 
@@ -168,7 +160,8 @@ during volume restage.
 just ansible iscsi-restore
 ```
 
-This reads replica counts from `~/.cache/home-ops/iscsi-maintenance-state.json`
+It first checks over SSH that no datasets are locked and that NFS and iSCSI are
+`RUNNING`, and stops (pointing at `just ansible nas-unlock`) if not. It then reads replica counts from `~/.cache/home-ops/iscsi-maintenance-state.json`
 (written by `just ansible iscsi-drain`), scales each deployment/statefulset back
 up, restores the Volsync controller, and waits for rollouts. It does **not**
 restore PVC data from Kopia — it only brings workloads back online.
@@ -179,7 +172,7 @@ restore PVC data from Kopia — it only brings workloads back online.
 | `just ansible iscsi-restore` | Post-upgrade — scale workloads back up from saved state          |
 | `just ansible iscsi-restart` | Skipped drain, or unplanned outage — drain + restore in one pass |
 
-If `iscsi:restore` hangs on rollout timeouts, check failing pods individually
+If `iscsi-restore` hangs on rollout timeouts, check failing pods individually
 (see troubleshooting below) rather than reaching for Volsync restore.
 
 ### Phase 5 — Verify cluster health
@@ -207,16 +200,7 @@ kubectl -n o11y exec alertmanager-kube-prometheus-stack-0 -c alertmanager -- \
 
 ### Troubleshooting after restore
 
-Most post-upgrade issues are **startup timing**, not data loss. After unlock,
-confirm iSCSI is healthy before running `iscsi:restore`:
-
-```bash
-ssh truenas_admin@192.168.5.40 \
-  'midclt call service.query | jq ".[] | select(.service==\"iscsitarget\") | .state"'
-# Expected: RUNNING
-```
-
-If individual pods fail on first boot (e.g. app errors while iSCSI mounts were
+Most post-upgrade issues are **startup timing**, not data loss. If individual pods fail on first boot (e.g. app errors while iSCSI mounts were
 still settling, or a dependency like Garage wasn't ready yet):
 
 ```bash

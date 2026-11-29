@@ -8,6 +8,47 @@
 #   just ansible iscsi-restore   # post-upgrade: scale up from saved state
 #   just ansible iscsi-restart   # all-in-one drain + restore (post-outage recovery)
 #
+# Scaling up before the NAS is unlocked and serving stages volumes against
+# missing LUNs, so restore/full first checks the NAS (fix: just ansible nas-unlock).
+- name: Check the NAS is ready to serve iSCSI volumes
+  hosts: hl8
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Skip NAS checks when only draining
+      ansible.builtin.meta: end_play
+      when: (maintenance_mode | default('full')) == 'drain'
+
+    - name: Query locked datasets
+      ansible.builtin.command:
+        cmd: >-
+          midclt call pool.dataset.query '[["locked", "=", true]]' '{"select": ["name"]}'
+      register: _locked_query
+      changed_when: false
+
+    - name: Query NFS and iSCSI service state
+      ansible.builtin.command:
+        cmd: >-
+          midclt call service.query '[["service", "in", ["iscsitarget", "nfs"]]]' '{"select": ["service", "state"]}'
+      register: _service_query
+      changed_when: false
+
+    - name: Require unlocked datasets and running NFS/iSCSI
+      vars:
+        _locked: "{{ _locked_query.stdout | from_json | map(attribute='name') | list }}"
+        _services: "{{ _service_query.stdout | from_json }}"
+        _not_running: "{{ _services | rejectattr('state', 'eq', 'RUNNING') | map(attribute='service') | list }}"
+      ansible.builtin.assert:
+        that:
+          - _locked | length == 0
+          - _services | length == 2
+          - _not_running | length == 0
+        fail_msg: >-
+          NAS not ready (locked: {{ _locked }}; not running: {{ _not_running }}).
+          Run `just ansible nas-unlock`, then rerun this.
+        success_msg: Datasets unlocked; NFS and iSCSI running
+
 - name: Manage workloads on iSCSI volumes
   hosts: localhost
   connection: local
