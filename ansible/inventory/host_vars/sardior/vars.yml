@@ -40,17 +40,66 @@ ms_s1_ssh_pubkey_path: ~/.ssh/personal.pub
 ollama_version: v0.40.19
 ollama_host: 127.0.0.1
 ollama_port: 11434
-ollama_keep_alive: "-1"
-ollama_num_parallel: 8
-ollama_context_length: 131072
+# Ollama serves the DND game, Open WebUI and SillyTavern (native API); coding
+# models live in llama-swap below. Unload when idle so the GPU pool stays free.
+ollama_keep_alive: 30m
+ollama_num_parallel: 2
+ollama_context_length: 32768
+ollama_kv_cache_type: q8_0
 ollama_load_timeout: 30m
 ollama_flash_attention: true
 ollama_gpu_max_hw_queues: 4
 ollama_api_key: "{{ vault_ollama_api_key }}"
 ollama_models:
-  - qwen3-coder-next:30b
-  - qwen3.8:28b
-  - huihui_ai/Qwen3.8-abliterated
+  - HammerAI/mn-mag-mell-r1:latest # DND game chat model (prototype)
+  - nomic-embed-text:latest # DND game RAG embeddings
+
+# -- llama.cpp + llama-swap (coding agents) --------------------------------
+# Plan and sizing: docs/sardior-coding-models-plan.md
+# renovate: datasource=github-releases depName=ggml-org/llama.cpp
+llama_cpp_version: b12845
+# renovate: datasource=github-releases depName=mostlygeek/llama-swap
+llama_swap_version: v277
+llama_user: llama
+llama_install_path: /opt/llama
+llama_models_path: /opt/llama/models
+llama_swap_listen: 127.0.0.1:8090
+llama_swap_proxy_listen: "{{ ms_s1_host_ip }}:11437"
+llama_swap_metrics_listen: "{{ ms_s1_host_ip }}:8002"
+# GGUFs pinned to a repo revision and verified by sha256 (the HF LFS oid).
+llama_model_files:
+  - repo: unsloth/Qwen3.6-35B-A3B-MTP-GGUF
+    revision: 5bc3e238d916f48a861bac2f8a1990a0e9b7e98d
+    file: Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf
+    sha256: 55983c5a75a1ab969824077b3bb3de4146e82a9234072b48ad4e8f92ad3fe9f1
+  - repo: unsloth/Qwen3.8-27B-GGUF
+    revision: 4af51b3542f775b0a8e4b310bfb3f17e01c306c9
+    file: Qwen3.8-27B-UD-Q4_K_XL.gguf
+    sha256: 2a5f3565f39cf885103da591182c1266da64745737b42b452fd3e675369f1211
+  - repo: unsloth/Qwen3.8-27B-GGUF
+    revision: 4af51b3542f775b0a8e4b310bfb3f17e01c306c9
+    file: MTP/mtp-Qwen3.8-27B-Q4_0.gguf
+    sha256: 50d9ce5a6da381bbcfb31061cf73df94a90e6faf8efeddee379a9cb8f1501c6e
+# Both stay resident (persistent group). Model IDs are what clients request.
+llama_swap_models:
+  # Fan-out worker: explore/summarize, small edits, commit/PR text.
+  qwen3.6-35b-a3b:
+    name: Qwen3.6 35B-A3B (worker)
+    args: >-
+      --model {{ llama_models_path }}/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf
+      --parallel 6 --ctx-size 786432
+      --spec-type draft-mtp --spec-draft-n-max 2
+      --temp 0.6 --top-p 0.95 --top-k 20 --min-p 0
+  # Quality lane: tests, test-fix loops, first-pass review.
+  qwen3.8-27b:
+    name: Qwen3.8 27B (quality)
+    args: >-
+      --model {{ llama_models_path }}/Qwen3.8-27B-UD-Q4_K_XL.gguf
+      --parallel 2 --ctx-size 262144
+      --spec-type draft-mtp --spec-draft-n-max 2
+      --model-draft {{ llama_models_path }}/mtp-Qwen3.8-27B-Q4_0.gguf
+      --cache-type-k-draft q8_0 --cache-type-v-draft q8_0
+      --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0
 
 # -- Bun --------------------------------------------------------------------
 # renovate: datasource=github-releases depName=oven-sh/bun

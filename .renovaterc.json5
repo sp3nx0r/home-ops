@@ -110,6 +110,15 @@
       minimumReleaseAge: "14 days",
       ignoreTests: true,
     },
+    {
+      // Releases are bNNNNN build tags several times a day, plus an unrelated
+      // v1.x tag that semver would pick as "latest". Compare build numbers only.
+      description: "Track llama.cpp by build number",
+      matchDatasources: ["github-releases"],
+      matchPackageNames: ["ggml-org/llama.cpp"],
+      versioning: "regex:^b(?<major>\\d+)$",
+      minimumReleaseAge: "3 days",
+    },
     // --- Labels (the base preset adds none) ---
     { matchUpdateTypes: ["major"], addLabels: ["type/major"] },
     { matchUpdateTypes: ["minor"], addLabels: ["type/minor"] },
