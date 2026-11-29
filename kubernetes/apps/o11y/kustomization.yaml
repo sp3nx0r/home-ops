@@ -10,6 +10,7 @@ components:
 resources:
   - ./namespace.yaml
   - ./alert-to-llm/ks.yaml
+  - ./holmes-discord/ks.yaml
   - ./backblaze-exporter/ks.yaml
   - ./gatus/ks.yaml
   - ./grafana/ks.yaml

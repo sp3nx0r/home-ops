@@ -5,8 +5,8 @@ kind: CiliumNetworkPolicy
 metadata:
   name: holmesgpt
 spec:
-  # Holmes API :5050. /api/admin/* is unauthenticated, so only alert-to-llm and
-  # the operator may reach it. Egress: kube-apiserver (read-only SA), Thanos,
+  # Holmes API :5050. /api/admin/* is unauthenticated, so only alert-to-llm,
+  # holmes-discord and the operator may reach it. Egress: kube-apiserver (read-only SA), Thanos,
   # Loki, the GitHub MCP pod, envoy-internal (sardior llama-swap) and B2.
   endpointSelector:
     matchLabels:
@@ -20,6 +20,9 @@ spec:
         - matchLabels:
             io.kubernetes.pod.namespace: o11y
             app.kubernetes.io/name: holmes-operator
+        - matchLabels:
+            io.kubernetes.pod.namespace: o11y
+            app.kubernetes.io/name: holmes-discord
       toPorts:
         - ports:
             - port: "5050"
