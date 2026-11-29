@@ -146,5 +146,6 @@ HolmesGPT replaces the unbuilt Hermes-based `kube-agent` design. Its threat mode
 ## Risks
 
 - **Operator is alpha.** CRD fields can change between chart versions, so read the changelogs before merging Renovate bumps.
+- **Re-enable `HOLMES_API_KEY` when the operator supports it.** Dropped in #850 because the 0.48.0 operator sends no key (`holmes_operator/client/holmes_api_client.py` has no auth header; `config.py` reads no key env var). On each chart bump, check the operator for an API-key setting. When one exists, put `HOLMES_API_KEY` back in `holmesgpt-secret`, pass it to the operator, and confirm `/api/checks/execute` returns 200. alert-to-llm and holmes-discord still send their key.
 - **Small-model quality.** Investigations may be shallow or hallucinate tool output. Switching `alert-to-llm` to `qwen3.8-27b` for critical alerts is a one-line change.
 - **Load on sardior.** An alert storm is capped by the adapter queue and fingerprint dedupe.

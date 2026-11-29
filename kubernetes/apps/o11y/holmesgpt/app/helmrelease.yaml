@@ -8,6 +8,7 @@ spec:
   chart:
     spec:
       chart: holmes
+      # On bump: re-enable HOLMES_API_KEY once the operator can send it (docs/holmesgpt-plan.md).
       version: 0.48.0
       sourceRef:
         kind: HelmRepository
