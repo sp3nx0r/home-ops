@@ -16,7 +16,7 @@ Turn "something is wrong" into a timestamped, cross-source timeline with the noi
     - `lpat '<selector>' [mins]`: Loki's pattern templates with counts. **Pattern data only covers ~3h.**
     - `lqr` returns the **oldest** `limit` lines of the window; use `lqt` for "latest". For bulk pulls, `o11y_cli_env` then `logcli query --batch` (see `o11y-history-forensics`).
 - Retention 30d (`retention_period: 720h`), `query_timeout` 300s. The audit stream starts 2026-09-25.
-- Helpers are shell functions: `timeout lq …` fails; raise the Shell call's `block_until_ms` for `[7d]` queries.
+- Helpers are shell functions: `timeout lq …` fails; raise the shell tool's own timeout (`block_until_ms`, or Bash `timeout` up to 600000 ms) for `[7d]` queries.
 
 ## Stream map
 

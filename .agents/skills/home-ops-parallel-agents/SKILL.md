@@ -12,7 +12,7 @@ Run N independent implementation agents without them clobbering the owner's chec
 ## Prerequisites
 
 - Each agent follows `home-ops-worktree-pr`. That skill owns the per-agent rules (worktree setup, hot files, commits, stacking, cleanup). This skill covers only the orchestrator's job.
-- Task tool with `subagent_type: generalPurpose`, `run_in_background: true`; `resume: <agent-id>` to continue one. Prefer `generalPurpose` with the agent creating its own worktree via `wt switch --create` (credential symlinks come from the `.config/wt.toml` hook). `best-of-n-runner` creates its own worktree outside `wt`, so that agent must symlink credentials at its own toplevel by hand.
+- Spawn background general-purpose subagents (Cursor: Task tool, `subagent_type: generalPurpose`, `run_in_background: true`, `resume: <agent-id>` to continue; Claude Code: Agent tool, `subagent_type: general-purpose`, SendMessage to continue). Have each agent create its own worktree via `wt switch --create` (credential symlinks come from the `.config/wt.toml` hook). An agent type that creates its own worktree outside `wt` (Cursor `best-of-n-runner`, Claude Code `isolation: worktree`) must symlink credentials at its own toplevel by hand.
 - Check the owner has approved the project hook (`wt config approvals add`). Otherwise every agent's `wt switch --create` fails non-interactively, and agents must fall back to `--no-hooks` plus manual symlinks.
 - Subagents don't load skills reliably, so paste the prompt block below into every prompt.
 
@@ -38,7 +38,8 @@ Run N independent implementation agents without them clobbering the owner's chec
      A hook symlinks kubeconfig/age.key/talosconfig and runs mise trust; confirm `kubectl get nodes` works
      there. If wt says "Cannot prompt for approval", re-run with --no-hooks (never --yes), then
      ln -s /opt/home-ops/<f> <f> for each and mise trust -q .
-     Set working_directory on every Shell call; use rg in Shell, not Grep/Glob, for worktree files.
+     Pin every shell call to the worktree (working_directory, or absolute paths / cd <wt> && …);
+     use rg in the shell, not dedicated search tools, for worktree files.
     - Never use `wt merge`, `wt step commit` or `wt step copy-ignored`.
     - Read AGENTS.md and docs by absolute path under /opt/home-ops/docs/. Don't edit untracked owner docs.
     - Cluster is READ-ONLY: get/logs/--dry-run=server/auth can-i/apiserver-proxy queries (source scripts/o11y.sh).

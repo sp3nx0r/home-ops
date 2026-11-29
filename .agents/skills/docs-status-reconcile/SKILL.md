@@ -58,7 +58,7 @@ Make the docs that recent changes touch match merged PRs, open PRs, the repo and
 
 - **Don't overclaim from absence.** A cert-manager fix with no renewal since merge, or a path with no events in 72h, is "unverified", not "done". List these as "checks only you can finish" with the date they become testable.
 - **Unmentioned merges are the usual miss.** One pass found #535 still listed as "awaiting merge" after it had merged, and #552–#562 not mentioned at all. Scoping from the git log, not from the PR numbers already in the doc, is what catches these.
-- **Concurrent sessions edit the same files** (the kubescape HelmRelease and `docs/kubescape.md` changed underneath an agent). Re-read before each edit and confirm your earlier edits survived.
+- **Concurrent sessions edit the same files** (the kubescape HelmRelease and its plan doc changed underneath an agent). Re-read before each edit and confirm your earlier edits survived.
 - **Verify your own corrections.** Recount numbers (84 endpoints was really 81) and re-check config before explaining a drop.
 - **Docs that describe a live object drift.** The floor runbook said ingress allowed only `host`; the CCNP also allowed `remote-node`, `kube-apiserver` and `health`.
 - **Things that vanished** (an LB IP absent from git history): state the current state with a date; don't invent history.
