@@ -21,3 +21,24 @@ spec:
     namespace: flux-system
   targetNamespace: o11y
   wait: false
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  # Separate so the HelmRelease can install the holmesgpt.dev CRDs first; Flux
+  # dry-runs a Kustomization as a whole and rejects CRs whose CRD is missing.
+  name: holmesgpt-checks
+spec:
+  dependsOn:
+    - name: holmesgpt
+  interval: 1h
+  retryInterval: 2m
+  path: ./kubernetes/apps/o11y/holmesgpt/checks
+  prune: true
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+    namespace: flux-system
+  targetNamespace: o11y
+  wait: false

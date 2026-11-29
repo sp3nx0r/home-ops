@@ -49,7 +49,7 @@ All in `o11y` beside Alertmanager.
 - `app/ciliumnetworkpolicy.yaml`:
     - Ingress to holmes `:5050` only from `alert-to-llm` and `holmes-operator`. The `/api/admin/*` endpoints are unauthenticated, so the CNP is their protection.
     - Egress: kube-apiserver `:6443`, Thanos query, Loki gateway, `192.168.5.70:11437`, `192.168.5.40:443`, the GitHub MCP pod, and `toFQDNs` for `api.backblazeb2.com`, `*.backblazeb2.com`, `api.github.com` and `github.com`. Needs `ndots: 1`.
-- `app/healthchecks.yaml`: `ScheduledHealthCheck`s. Daily checks run every 3.5h, offset 15m from the `*/30` sweep, so only one at a time hits the shared model. Prompts name metrics verified in Thanos. The later checks target failure modes from this repo's fix history:
+- `checks/healthchecks.yaml` (own `holmesgpt-checks` Kustomization): `ScheduledHealthCheck`s. Daily checks run every 3.5h, offset 15m from the `*/30` sweep, so only one at a time hits the shared model. Prompts name metrics verified in Thanos. The later checks target failure modes from this repo's fix history:
     - `cluster-error-sweep` (every 30m): bad pods, Warning events, failing Flux resources, Loki error spikes, firing alerts.
     - `o11y-pipeline-health` (daily): down targets, missing jobs, stale exporters, Loki volume per source, ruler/rule failures, Thanos lag, Vector errors.
     - `edge-and-dns-health` (daily): certificates, external-dns, cloudflared, Gateway/HTTPRoute/SecurityPolicy status, 5xx, Gatus, LB IPs, CoreDNS.
@@ -135,7 +135,7 @@ HolmesGPT replaces the unbuilt Hermes-based `kube-agent` design. Its threat mode
 - **`k8sRBAC` must stay `false`.** Setting it `true` makes the chart disable `kubernetes/core` and `kubernetes/logs`.
 - **The Thanos and Loki CNPs now admit `app: holmes`**, and Alertmanager's egress admits `alert-to-llm`.
 - **Security detections (`category=security`) are not sent to Holmes**, because their labels carry attacker-controlled text.
-- **Flux applies the CRDs** (`crds: CreateReplace`), so the `ScheduledHealthCheck`s may fail the first reconcile until the CRDs exist. The next interval fixes it.
+- **The chart installs the CRDs** (`crds: CreateReplace`). Flux dry-runs a Kustomization as a whole, so the health checks live in a separate `holmesgpt-checks` Kustomization that depends on `holmesgpt`; in the same one, the missing CRDs block the HelmRelease forever.
 
 ## Risks
 

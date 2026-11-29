@@ -6,7 +6,6 @@ resources:
   - ./b2-tool.yaml
   - ./ciliumnetworkpolicy.yaml
   - ./github-app-secret.sops.yaml
-  - ./healthchecks.yaml
   - ./helmrelease.yaml
   - ./helmrepository.yaml
   - ./secret.sops.yaml
