@@ -46,6 +46,19 @@ spec:
               The exporter service may be down or unreachable.
           labels:
             severity: warning
+    - name: sardior-llama.rules
+      rules:
+        - alert: LlamaModelDown
+          expr: up{job="sardior-llama"} == 0
+          for: 5m
+          annotations:
+            summary: >-
+              llama-swap target {{ $labels.model }} on {{ $labels.instance }} is down
+            description: >-
+              Prometheus cannot scrape {{ $labels.model }} through llama-swap on sardior.
+              The coding model is not serving; check `journalctl -u llama-swap`.
+          labels:
+            severity: warning
     - name: sardior-stt.rules
       rules:
         - alert: STTBackendDown

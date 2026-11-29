@@ -207,6 +207,23 @@ spec:
               - targets: ["192.168.5.70:8201"]
                 labels:
                   instance: sardior
+          # llama-swap system/GPU metrics plus each llama-server's /metrics via nginx
+          - job_name: sardior-llama
+            static_configs:
+              - targets: ["192.168.5.70:8002"]
+                labels:
+                  instance: sardior
+                  model: llama-swap
+              - targets: ["192.168.5.70:8002"]
+                labels:
+                  instance: sardior
+                  model: qwen3.6-35b-a3b
+                  __metrics_path__: /upstream/qwen3.6-35b-a3b/metrics
+              - targets: ["192.168.5.70:8002"]
+                labels:
+                  instance: sardior
+                  model: qwen3.8-27b
+                  __metrics_path__: /upstream/qwen3.8-27b/metrics
         enableAdminAPI: true
         walCompression: true
         enableFeatures:
