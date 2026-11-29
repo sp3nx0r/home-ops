@@ -5,7 +5,7 @@ kind: CiliumNetworkPolicy
 metadata:
   name: brrpolice
 spec:
-  # autobrr helper. No gateway route -- scraped by Prometheus and reachable
+  # qBittorrent ban-list manager. No gateway route -- scraped by Prometheus and reachable
   # intra-media only. Selecting it makes it default-deny.
   endpointSelector:
     matchLabels:

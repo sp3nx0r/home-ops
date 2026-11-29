@@ -59,7 +59,7 @@ sonarr:
           - trash_id: 72dae194fc92bf828f32cde7744e51a1
           - trash_id: d1498e7d189fbe6c7110ceaabb7473e6
 
-      # Season packs (boost for seasonpackerr)
+      # Season packs (prefer full-season grabs)
       - trash_ids:
           - 3bc5f395426614e155e585a2f056cdf1 # Season Pack
         assign_scores_to:
