@@ -1,0 +1,166 @@
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/helm.toolkit.fluxcd.io/helmrelease_v2.json
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: holmesgpt
+spec:
+  chart:
+    spec:
+      chart: holmes
+      version: 0.48.0
+      sourceRef:
+        kind: HelmRepository
+        name: robusta
+  install:
+    crds: CreateReplace
+  upgrade:
+    crds: CreateReplace
+  interval: 1h
+  values:
+    additionalEnvVars:
+      - name: OPENAI_API_BASE
+        value: http://192.168.5.70:11437/v1
+      - name: OPENAI_API_KEY
+        value: "${SECRET_OLLAMA_API_KEY}"
+      # LiteLLM otherwise fetches its model cost map from GitHub at startup.
+      - name: LITELLM_LOCAL_MODEL_COST_MAP
+        value: "True"
+    # Chart enables it when it detects Robusta SaaS; never wanted here.
+    enableTelemetry: false
+    # Read-only access to CRDs the health checks inspect (no Secrets).
+    customClusterRoleRules:
+      - apiGroups: ["cilium.io"]
+        resources: ["ciliumnetworkpolicies", "ciliumclusterwidenetworkpolicies"]
+        verbs: &ro ["get", "list", "watch"]
+      - apiGroups: ["cert-manager.io"]
+        resources: ["certificates", "certificaterequests", "issuers", "clusterissuers"]
+        verbs: *ro
+      - apiGroups: ["externaldns.k8s.io"]
+        resources: ["dnsendpoints"]
+        verbs: *ro
+      - apiGroups: ["gateway.envoyproxy.io"]
+        resources: ["securitypolicies", "backendtrafficpolicies", "clienttrafficpolicies"]
+        verbs: *ro
+      - apiGroups: ["volsync.backube"]
+        resources: ["replicationsources", "replicationdestinations"]
+        verbs: *ro
+      - apiGroups: ["wgpolicyk8s.io"]
+        resources: ["policyreports", "clusterpolicyreports"]
+        verbs: *ro
+      - apiGroups: ["spdx.softwarecomposition.kubescape.io"]
+        resources: ["workloadconfigurationscansummaries", "vulnerabilitymanifestsummaries"]
+        verbs: *ro
+      - apiGroups: ["tuppr.home-operations.com"]
+        resources: ["talosupgrades", "kubernetesupgrades"]
+        verbs: *ro
+    extraEnvVarsSecrets:
+      - holmesgpt-secret
+    modelList:
+      qwen-fast:
+        model: openai/qwen3.6-35b-a3b
+        api_base: "{{ env.OPENAI_API_BASE }}"
+        api_key: "{{ env.OPENAI_API_KEY }}"
+        temperature: 0
+    # toFQDNs egress only matches with ndots:1 (CoreDNS autopath).
+    dnsConfig:
+      enabled: true
+      policy: ClusterFirst
+      options:
+        - name: ndots
+          value: "1"
+    podSecurityContext:
+      runAsNonRoot: true
+      runAsUser: 10001
+      runAsGroup: 10001
+      seccompProfile:
+        type: RuntimeDefault
+    containerSecurityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
+    additionalVolumes:
+      - name: b2-tool
+        configMap:
+          name: holmesgpt-b2-tool
+    additionalVolumeMounts:
+      - name: b2-tool
+        mountPath: /opt/holmes-tools
+        readOnly: true
+    toolsets:
+      kubernetes/core:
+        enabled: true
+      kubernetes/logs:
+        enabled: true
+      prometheus/metrics:
+        enabled: true
+        config:
+          prometheus_url: http://thanos-query-frontend.o11y.svc.cluster.local:9090
+      grafana/loki:
+        enabled: true
+        config:
+          api_url: http://loki-gateway.o11y.svc.cluster.local
+      skills:
+        enabled: true
+      # Arbitrary shell, open web fetches and the Robusta SaaS aren't wanted.
+      bash:
+        enabled: false
+      internet:
+        enabled: false
+      robusta:
+        enabled: false
+      connectivity_check:
+        enabled: false
+      truenas:
+        type: http
+        enabled: true
+        description: Read-only TrueNAS SCALE 25.10 REST API on the HL8 NAS
+        config:
+          endpoints:
+            # Let's Encrypt cert on this name; UniFi DNS resolves it to 192.168.5.40.
+            - hosts: ["nas.${SECRET_DOMAIN}"]
+              # Exact paths: globs would expose /cloudsync/credentials and /iscsi/auth
+              # (CHAP secrets). cloudsync is omitted since its tasks embed credentials.
+              paths:
+                - /api/v2.0/system/info
+                - /api/v2.0/alert/list
+                - /api/v2.0/pool
+                - /api/v2.0/pool/dataset
+                - /api/v2.0/pool/snapshottask
+                - /api/v2.0/disk
+                - /api/v2.0/smart/test/results
+                - /api/v2.0/replication
+                - /api/v2.0/sharing/nfs
+                - /api/v2.0/iscsi/extent
+                - /api/v2.0/iscsi/target
+              methods: ["GET"]
+              auth:
+                type: bearer
+                token: "{{ env.TRUENAS_API_KEY }}"
+        llm_instructions: >-
+          Base URL https://nas.${SECRET_DOMAIN}/api/v2.0. Useful: /pool (pool health, scrub status),
+          /disk, /smart/test/results, /alert/list,
+          /pool/snapshottask, /iscsi/extent. iSCSI backs the cluster's PVCs; /mnt/tank holds NFS exports.
+      b2:
+        description: Read-only Backblaze B2 queries for the TrueNAS offsite backup buckets
+        prerequisites:
+          - env: [B2_APPLICATION_KEY_ID, B2_APPLICATION_KEY]
+        tools:
+          - name: b2_list_buckets
+            description: List the B2 buckets visible to Holmes's key, with lifecycle rules and object lock state.
+            command: python3 /opt/holmes-tools/b2.py list_buckets
+          - name: b2_recent_files
+            description: List the 25 most recent file versions (uploads and hides) in a B2 bucket under an optional prefix. Use to check that offsite backups are still landing.
+            command: python3 /opt/holmes-tools/b2.py recent_files {{ bucket }} {{ prefix }}
+    mcpAddons:
+      github:
+        enabled: true
+        auth:
+          githubApp:
+            secretName: holmesgpt-github-app
+        config:
+          toolsets: repos,issues,pull_requests
+    operator:
+      enabled: true
+      cleanupCompletedChecks: true
+      completedCheckTTLHours: 72

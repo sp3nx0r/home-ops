@@ -15,7 +15,7 @@ spec:
       app.kubernetes.io/name: thanos
   ingress:
     # OIDC-gated Thanos Query UI :9090 from the internal gateway + Grafana
-    # datasource (query-frontend)
+    # datasource (query-frontend), and HolmesGPT PromQL queries
     - fromEndpoints:
         - matchLabels:
             io.kubernetes.pod.namespace: network
@@ -23,6 +23,9 @@ spec:
         - matchLabels:
             io.kubernetes.pod.namespace: o11y
             app.kubernetes.io/name: grafana
+        - matchLabels:
+            io.kubernetes.pod.namespace: o11y
+            app: holmes
       toPorts:
         - ports:
             - port: "9090"

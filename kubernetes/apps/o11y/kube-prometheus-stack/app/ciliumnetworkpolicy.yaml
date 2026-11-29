@@ -116,7 +116,7 @@ metadata:
 spec:
   # Alert router. Selecting it makes it default-deny. Ingress: alerts from
   # Prometheus and the Loki ruler, the OIDC-gated gateway route, and the Grafana datasource, all on
-  # :9093. Egress: DNS + the Discord webhook (discord.com over world:443). The
+  # :9093. Egress: DNS, alert-to-llm :8080 and the Discord webhook (world:443). The
   # in-pod config-reloader is scraped over loopback; the :9094 gossip mesh is
   # unused at a single replica.
   endpointSelector:
@@ -188,9 +188,17 @@ spec:
           rules:
             dns:
               - matchPattern: "*"
+    # alert-to-llm webhook receiver (HolmesGPT investigations)
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: o11y
+            app.kubernetes.io/name: alert-to-llm
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
     # Discord webhook notifications (discord.com) over HTTPS. Public internet
-    # only -- Alertmanager only reaches Discord, never the LAN or in-cluster
-    # services, so exclude all private/non-routable ranges.
+    # only, so exclude all private/non-routable ranges.
     - toCIDRSet:
         - cidr: 0.0.0.0/0
           except:
