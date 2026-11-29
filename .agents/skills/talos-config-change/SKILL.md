@@ -14,8 +14,9 @@ Prove a Talos change offline, write a rollout a human can run safely, and never 
 - Nodes (all control-plane): miirym `.50`, palarandusk `.51`, aurinax `.52`; VIP `.254`. MinisForum MS-A2, **no BMC**: HDMI + power button are the only out-of-band access.
 - The talosconfig lists all three IPs as endpoints and nodes, so `talosctl -n <ip>` works from the repo without `-e`. mise sets `TALOSCONFIG` relative to the checkout, so in a git worktree symlink it from the main checkout and trust the worktree:
     ```sh
-    ln -s /opt/home-ops/talos/clusterconfig/talosconfig <worktree>/talos/clusterconfig/talosconfig
-    ln -s /opt/home-ops/age.key <worktree>/age.key && ln -s /opt/home-ops/kubeconfig <worktree>/kubeconfig
+    MAIN=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")   # primary checkout
+    ln -s "$MAIN"/talos/clusterconfig/talosconfig <worktree>/talos/clusterconfig/talosconfig
+    ln -s "$MAIN"/age.key <worktree>/age.key && ln -s "$MAIN"/kubeconfig <worktree>/kubeconfig
     mise trust <worktree>
     ```
 - Recipes (`talos/mod.just`): `just talos diff` (= `topf apply --dry-run`), `render` (→ `talos/rendered/`, gitignored), `apply-node <node> <mode>`, `nodes`, `upgrade-node`, `upgrade-k8s`.

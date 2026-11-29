@@ -56,9 +56,9 @@ Presets under `apps/` (`talosFactory`, …) are opt-in, not pulled in by `defaul
     Expect `registry/repository:tag@sha256:…` with no doubled `@` or `:`.
 5. **Prove extraction locally** on a throwaway copy:
     ```sh
-    F=kubernetes/apps/<ns>/<app>/app/helmrelease.yaml
+    F=kubernetes/apps/<ns>/<app>/app/helmrelease.yaml R=$(git rev-parse --show-toplevel)   # your worktree, with your edit
     rm -rf /tmp/rv && mkdir -p /tmp/rv/$(dirname $F) && cd /tmp/rv && git init -q \
-      && cp /opt/home-ops/.renovaterc.json5 . && cp /opt/home-ops/$F $F && git add -A && git -c user.email=a@b -c user.name=a commit -qm init
+      && cp "$R/.renovaterc.json5" . && cp "$R/$F" $F && git add -A && git -c user.email=a@b -c user.name=a commit -qm init
     T=$(gh auth token)
     RENOVATE_GITHUB_COM_TOKEN=$T GITHUB_COM_TOKEN=$T LOG_LEVEL=debug LOG_FORMAT=json \
       renovate --platform=local --dry-run=lookup --onboarding=false --require-config=optional > /tmp/rv.log 2>&1

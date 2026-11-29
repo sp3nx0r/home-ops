@@ -11,7 +11,7 @@ Ship alerts that can fire, don't duplicate what charts already ship, fit the obj
 
 ## Prerequisites
 
-- `source /opt/home-ops/scripts/o11y.sh` (`q`, `am`; no port-forwards).
+- `source scripts/o11y.sh` from the repo or worktree (`q`, `am`; no port-forwards).
 - Rule homes: per-app `kubernetes/apps/<ns>/<app>/app/prometheusrule.yaml` (add it to that app's `kustomization.yaml`) or the stack-wide `kubernetes/apps/o11y/kube-prometheus-stack/app/prometheusrule.yaml`. Rules are discovered cluster-wide (`ruleSelectorNilUsesHelmValues: false`).
 - Dashboards: `kubernetes/apps/o11y/grafana/app/helmrelease.yaml` → `dashboards.<folder>.<name>` (`url:` or `gnetId:` + `revision:`, plus a `DS_PROMETHEUS` datasource mapping), or a JSON file under `grafana/app/dashboards/` added to that kustomization's `configMapGenerator` with label `grafana_dashboard: "1"` and annotation `grafana_folder: <Folder>` (the sidecar searches all namespaces).
 - Alertmanager: config inline at `.spec.values.alertmanager.config` in the kube-prometheus-stack HR; v0.34.1, 1 replica, emptyDir. Details: [alertmanager.md](alertmanager.md).

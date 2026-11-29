@@ -20,8 +20,9 @@ Run N independent implementation agents without them clobbering the owner's chec
 
 1. **Pre-flight (orchestrator, read-only):**
     ```sh
-    git -C /opt/home-ops fetch -q && git -C /opt/home-ops status -sb   # owner checkout: often behind, holds untracked docs
-    (cd /opt/home-ops && wt list)                                      # existing worktrees; choose unique branch names
+    MAIN=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+    git -C "$MAIN" fetch -q && git -C "$MAIN" status -sb   # owner checkout: often behind, holds untracked docs
+    (cd "$MAIN" && wt list)                                # existing worktrees; choose unique branch names
     gh pr list --state open --json number,headRefName,title -q '.[]|"\(.number) \(.headRefName) \(.title)"'
     ```
 2. **Assign hot files.** Take the list in `home-ops-worktree-pr` step 6 and give each hot file to one agent, or tell the others to touch it minimally and expect a rebase. Orchestrator-level additions:
@@ -32,16 +33,17 @@ Run N independent implementation agents without them clobbering the owner's chec
 4. **Paste this block into every prompt**, then add the task, the agent's slug, its hot-file assignments and any contracts:
     ```text
     Repo rules (home-ops; condensed from .agents/skills/home-ops-worktree-pr — read it if you can):
-    - Work only in your own worktree. Never edit or `git switch` in /opt/home-ops.
-       cd /opt/home-ops && git fetch -q origin
+    - Work only in your own worktree. Never edit or `git switch` in the owner's primary checkout ($MAIN).
+       MAIN=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+       cd "$MAIN" && git fetch -q origin
        wt switch --create <type>/<slug> --base origin/main --no-cd --format json   # prints the path
      A hook symlinks kubeconfig/age.key/talosconfig and runs mise trust; confirm `kubectl get nodes` works
      there. If wt says "Cannot prompt for approval", re-run with --no-hooks (never --yes), then
-     ln -s /opt/home-ops/<f> <f> for each and mise trust -q .
+     ln -s $MAIN/<f> <f> for each and mise trust -q .
      Pin every shell call to the worktree (working_directory, or absolute paths / cd <wt> && …);
      use rg in the shell, not dedicated search tools, for worktree files.
     - Never use `wt merge`, `wt step commit` or `wt step copy-ignored`.
-    - Read AGENTS.md and docs by absolute path under /opt/home-ops/docs/. Don't edit untracked owner docs.
+    - Read AGENTS.md and docs by absolute path under $MAIN/docs/. Don't edit untracked owner docs.
     - Cluster is READ-ONLY: get/logs/--dry-run=server/auth can-i/apiserver-proxy queries (source scripts/o11y.sh).
       No apply/patch/delete/flux reconcile/talosctl apply; no B2, Pocket ID or UniFi changes. Write those as
       manual steps in the PR body.
@@ -71,7 +73,7 @@ Run N independent implementation agents without them clobbering the owner's chec
 
 ## Gotchas & Edge Cases
 
-- **Agents edit the owner's checkout anyway.** Check `git -C /opt/home-ops status --short` and `git -C /opt/home-ops branch --show-current` after they finish, and report any change.
+- **Agents edit the owner's checkout anyway.** Check `git -C "$MAIN" status --short` and `git -C "$MAIN" branch --show-current` after they finish, and report any change.
 - In-repo linters may reject paths outside their repo. Copy into a temp dir inside that worktree, lint, delete, and check `git status --porcelain`.
 - Amending another agent's unmerged branch: `--force-with-lease`, and say so.
 - Closing a superseded PR is fine after the user decides. Comment the reason and keep the branch.

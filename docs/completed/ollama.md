@@ -136,7 +136,7 @@ server {
 
 The same nginx instance also hosts:
 
-- STT proxy on `:11436` (see [speaches-stt-plan.md](./speaches-stt-plan.md))
+- STT proxy on `:11436` (see [speaches-stt.md](./speaches-stt.md))
 - `stub_status` on `127.0.0.1:8080` for the nginx-prometheus-exporter
 
 ## Kubernetes Integration
@@ -317,7 +317,7 @@ Renovate manages version bumps via the `github-releases` datasource comment in v
 ## Related Documentation
 
 - [Coding models (llama-swap + llama.cpp)](./sardior-coding-models-plan.md) — Resident coding models on the same host
-- [STT (Speaches / whisper.cpp)](./speaches-stt-plan.md) — Transcription services on the same host
+- [STT (Speaches / whisper.cpp)](./speaches-stt.md) — Transcription services on the same host
 - `ansible/inventory/host_vars/sardior/vars.yml` — All configurable variables
 - `ansible/playbooks/ms-s1-configure.yml` — Full Ansible playbook
 - `kubernetes/apps/default/ollama-proxy/` — Kubernetes manifests

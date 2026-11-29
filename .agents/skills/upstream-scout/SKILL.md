@@ -10,10 +10,10 @@ Review onedr0p/home-ops for novel or interesting changes over a configurable tim
 
 ## Parameters
 
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| Time period | 7 days | How far back to look (`--since` format) |
-| Repo | `onedr0p/home-ops` | Target repo to scout |
+| Parameter   | Default            | Description                             |
+| ----------- | ------------------ | --------------------------------------- |
+| Time period | 7 days             | How far back to look (`--since` format) |
+| Repo        | `onedr0p/home-ops` | Target repo to scout                    |
 
 ## Workflow
 
@@ -37,6 +37,7 @@ If the user specifies a different time period, substitute accordingly (e.g., "2 
 ### Step 2: Filter Out Noise
 
 Discard PRs that are:
+
 - Authored by `renovate[bot]`, `dependabot[bot]`, or `bot-ross[bot]`
 - Titled with patterns like `chore(deps):`, `fix(deps):`, or `Update *digest*`
 - Pure version bumps with no structural changes
@@ -59,20 +60,20 @@ gh pr diff <number> --repo onedr0p/home-ops
 
 Categorize changes into:
 
-| Category | What to Look For |
-|----------|-----------------|
-| **New Apps** | New directories under `kubernetes/apps/` |
-| **Architecture** | Changes to flux config, components, networking, storage |
-| **Patterns** | New reusable components, Kustomize overlays, Helm patterns |
-| **Infrastructure** | Talos config changes, Cilium, CSI, DNS |
-| **Observability** | New dashboards, alerting rules, log pipelines |
-| **Security** | Auth changes, network policies, secret management |
+| Category           | What to Look For                                           |
+| ------------------ | ---------------------------------------------------------- |
+| **New Apps**       | New directories under `kubernetes/apps/`                   |
+| **Architecture**   | Changes to flux config, components, networking, storage    |
+| **Patterns**       | New reusable components, Kustomize overlays, Helm patterns |
+| **Infrastructure** | Talos config changes, Cilium, CSI, DNS                     |
+| **Observability**  | New dashboards, alerting rules, log pipelines              |
+| **Security**       | Auth changes, network policies, secret management          |
 
 ### Step 5: Assess Relevance
 
 For each interesting change, evaluate against our repo:
 
-1. **Do we already have this?** Check if we have an equivalent in `/opt/home-ops/`
+1. **Do we already have this?** Check if we have an equivalent in this repo
 2. **Is it applicable?** Consider our infrastructure differences (TrueNAS, Talos, etc.)
 3. **Effort vs value?** Quick win or major refactor?
 
@@ -82,12 +83,14 @@ Format the report as:
 
 ```markdown
 # Upstream Scout Report: onedr0p/home-ops
+
 **Period**: [start] to [end]
 **PRs reviewed**: N (M total merged, K Renovate excluded)
 
 ## Highlights
 
 ### [Category]: [Brief Title]
+
 **PR**: [#number](url) — [title]
 **What**: One-line summary of the change
 **Why it's interesting**: Why this matters for our setup
@@ -97,9 +100,11 @@ Format the report as:
 ---
 
 ## Already Have / Not Applicable
+
 - PR #X: [title] — [reason skipped]
 
 ## Summary
+
 [2-3 sentence takeaway of the most impactful findings]
 ```
 

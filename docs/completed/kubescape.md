@@ -9,8 +9,7 @@ Kubescape Operator runs in-cluster (no ARMO cloud account) to provide:
   OpenVEX `not_affected` statements are generated for the unused ones.
 
 Kubescape is used for evaluation only. Its runtime threat detection and
-admission webhook stay off: runtime detection is planned for Tetragon (P1 in
-`docs/sre-and-security-evaluation.md`) and admission enforcement belongs to
+admission webhook stay off: runtime detection is planned for Tetragon and admission enforcement belongs to
 Kyverno. Kyverno is deployed (#524) but only enforces the PSA-label policy, and
 Tetragon isn't deployed yet, so the cluster has **no** runtime detection.
 Network policy stays with the hand-authored CNPs.
@@ -83,7 +82,7 @@ Other hardening:
   **is** scanned (the chart excludes it by default). The `kubescape` namespace
   itself is not scanned.
 - `excludeLabels` skips Volsync mover pods (`app.kubernetes.io/created-by:
-volsync`) and cache-scrub pods (`app.kubernetes.io/component: cache-scrub`).
+  volsync`) and cache-scrub pods (`app.kubernetes.io/component: cache-scrub`).
   Both run on a schedule, and node-agent would otherwise build a fresh SBOM,
   container profile and CVE scan for every run. node-agent matches label values
   exactly, so new short-lived job pods need a fixed label to be excluded.
@@ -156,7 +155,7 @@ Notes on the FQDN rules:
   is not needed. The DB is cached on a PVC (`grypeDbPersistence`).
 - `kubescape` and `kubevuln` are post-rendered with `ndots: 1`, because CoreDNS
   autopath otherwise defeats `toFQDNs` (see
-  [the default-deny floor runbook](./completed/cluster-default-deny-floor.md)).
+  [the default-deny floor runbook](./cluster-default-deny-floor.md)).
 - Prometheus already egresses to `cluster`, and Headlamp reads results through
   the apiserver, so neither CNP needed changes.
 

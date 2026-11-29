@@ -11,7 +11,7 @@ Ship one focused change from a fresh worktree to a reviewable PR without touchin
 
 ## Prerequisites
 
-- Primary checkout `/opt/home-ops` belongs to the owner. It often holds uncommitted/untracked docs and is often behind `origin/main`. Never edit it, never `git switch` in it (switching removes branch-only files from the owner's working tree and can carry their untracked files onto your branch).
+- Primary checkout `$MAIN` belongs to the owner. Its path differs per machine; set it from any worktree with `MAIN=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")`. It often holds uncommitted/untracked docs and is often behind `origin/main`. Never edit it, never `git switch` in it (switching removes branch-only files from the owner's working tree and can carry their untracked files onto your branch).
 - mise sets `KUBECONFIG`, `SOPS_AGE_KEY_FILE`, `TALOSCONFIG`, `SOPS_CONFIG` from `{{config_root}}` (see `.mise/config.toml`). In a worktree these resolve **inside the worktree**, where the gitignored files don't exist.
 - Running several agents at once: `home-ops-parallel-agents` (it embeds a condensed copy of this skill's rules for agent prompts).
 
@@ -20,24 +20,25 @@ Ship one focused change from a fresh worktree to a reviewable PR without touchin
 1. **Check where you are, even if the prompt says you're in a worktree.**
     ```sh
     pwd; git rev-parse --show-toplevel; git status -sb | head -3
-    git -C /opt/home-ops fetch -q origin && git -C /opt/home-ops worktree list
+    MAIN=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+    git -C "$MAIN" fetch -q origin && git -C "$MAIN" worktree list
     ```
-    If the toplevel is `/opt/home-ops`, you're in the owner's checkout. Run `wt list` (from `/opt/home-ops`) to see existing worktrees with their ahead/behind and change status; pick an unused branch name and check whether one already covers your area.
+    If the toplevel is `$MAIN`, you're in the owner's checkout. Run `wt list` (from `$MAIN`) to see existing worktrees with their ahead/behind and change status; pick an unused branch name and check whether one already covers your area.
 2. **Create the worktree off `origin/main` with Worktrunk** (`wt`, pinned in mise). Always pass `--base origin/main`: the default base is local `main`, which is often behind in the owner's checkout. `--no-cd` because agents have no shell integration; `--format json` returns the path.
     ```sh
-    cd /opt/home-ops && git fetch -q origin
-    wt switch --create <type>/<slug> --base origin/main --no-cd --format json   # {"path":"/opt/home-ops.<type>-<slug>",...}
+    cd "$MAIN" && git fetch -q origin
+    wt switch --create <type>/<slug> --base origin/main --no-cd --format json   # {"path":"$MAIN.<type>-<slug>",...}
     ```
-    Without `wt`: `git -C /opt/home-ops worktree add -b <type>/<slug> /opt/home-ops.<type>-<slug> origin/main`, then create the symlinks in step 3 by hand.
+    Without `wt`: `git -C "$MAIN" worktree add -b <type>/<slug> $MAIN.<type>-<slug> origin/main`, then create the symlinks in step 3 by hand.
     If a tool already created the worktree elsewhere (`/tmp/wt-*`, a subagent runner), keep it and use `git rev-parse --show-toplevel` as `<wt>` below.
-3. **Confirm the credential symlinks.** The `pre-start` hook in `.config/wt.toml` symlinks `kubeconfig`, `age.key` and `talos/clusterconfig/talosconfig` from `/opt/home-ops` and runs `mise trust`. Symlinks, not copies or an exported `KUBECONFIG`: mise resolves those env vars from `{{config_root}}` (the worktree) and its directory hook resets exports.
+3. **Confirm the credential symlinks.** The `pre-start` hook in `.config/wt.toml` symlinks `kubeconfig`, `age.key` and `talos/clusterconfig/talosconfig` from `$MAIN` and runs `mise trust`. Symlinks, not copies or an exported `KUBECONFIG`: mise resolves those env vars from `{{config_root}}` (the worktree) and its directory hook resets exports.
     ```sh
     cd <wt> && mise env | rg 'KUBECONFIG|SOPS_AGE_KEY_FILE|TALOSCONFIG'
     kubectl get nodes -o name && git status --short    # nodes listed; status must be empty
     ```
-    **Unapproved hook**: until the owner runs `wt config approvals add` once, `wt switch --create` in a non-interactive shell fails with `Cannot prompt for approval in non-interactive environment` and creates nothing. Don't pass `--yes` to get past it; re-run with `--no-hooks` and create the links by hand: `ln -s /opt/home-ops/<f> <f>` for each file, then `mise trust -q .`. Same for worktrees not made by `wt`.
+    **Unapproved hook**: until the owner runs `wt config approvals add` once, `wt switch --create` in a non-interactive shell fails with `Cannot prompt for approval in non-interactive environment` and creates nothing. Don't pass `--yes` to get past it; re-run with `--no-hooks` and create the links by hand: `ln -s $MAIN/<f> <f>` for each file, then `mise trust -q .`. Same for worktrees not made by `wt`.
 4. **Pin every shell call to the worktree**: set `working_directory: <wt>` where the shell tool has it, otherwise use absolute paths or `cd <wt> && …` in each call. A `cd /tmp/...` can persist into later calls and silently drop mise env. For files outside the workspace root, use `rg` in the shell rather than dedicated search tools, which have returned main-checkout results.
-5. **Read docs the user mentions from `/opt/home-ops/docs/`.** Untracked owner drafts there don't exist in worktrees. Don't edit or commit them; the repo is public.
+5. **Read docs the user mentions from `$MAIN/docs/`.** Untracked owner drafts there don't exist in worktrees. Don't edit or commit them; the repo is public.
 6. **Check overlapping open PRs before editing a hot file.** These are edited by most branches:
     - `kubernetes/apps/o11y/kube-prometheus-stack/app/helmrelease.yaml` (Alertmanager receivers/routes, Prometheus args)
     - `talos/control-plane/00-cluster.yaml` (prefer a new numbered patch file under `talos/all/` or `talos/control-plane/`)
@@ -83,7 +84,7 @@ Ship one focused change from a fresh worktree to a reviewable PR without touchin
 
 ## Direct push to main (only when the user asks)
 
-1. `git -C /opt/home-ops status --short` and `git diff --cached --stat`: write down what is the user's.
+1. `git -C "$MAIN" status --short` and `git diff --cached --stat`: write down what is the user's.
 2. Whole files that are yours: `git add <file>`. Mixed files: build the staged blob from `HEAD` plus your block (don't regex-split `git diff -U0` hunks; they misapplied once):
     ```sh
     git show HEAD:<file> > /tmp/base   # insert your block at a unique anchor → /tmp/staged
@@ -106,7 +107,7 @@ Ship one focused change from a fresh worktree to a reviewable PR without touchin
 - **Pushes can hang on SSH prompts**: `GIT_SSH_COMMAND='ssh -o BatchMode=yes' timeout 60 git push ...`.
 - **`git checkout main` fails inside a worktree** (main is checked out elsewhere). Branch from `origin/main` instead.
 - **Worktrunk commands to avoid**: `wt merge` (squash-merges into local `main`, bypassing PR and CI), `wt step commit`/`squash` (LLM-written messages, not Conventional Commits with a rationale), `wt step copy-ignored` (copies `age.key` instead of linking it).
-- **Worktree paths**: `wt` creates `/opt/home-ops.<type>-<slug>`. Older worktrees use `/opt/home-ops-<slug>`, `/tmp/wt-*` or `~/.config/superpowers/worktrees/`; `wt list` and `wt remove` handle them all.
+- **Worktree paths**: `wt` creates `$MAIN.<type>-<slug>`. Older worktrees use `$MAIN-<slug>`, `/tmp/wt-*` or `~/.config/superpowers/worktrees/`; `wt list` and `wt remove` handle them all.
 - **Read-only cluster by default**: `get`, `logs`, `--dry-run=server`, `auth can-i`, proxy queries. No apply/patch/delete/`flux reconcile` unless asked. Your own `kubectl exec` shows up in the audit log as an admin exec.
 
 ## Output Template

@@ -5,9 +5,8 @@
 > pending diff, and the NodePort/hostPort residual was closed by #562 (see
 > `nodeport-hostport-exposure.md`). See [Rollout record](#rollout-record-2026-10-05).
 
-Closes finding **S1** in `sre-and-security-evaluation.md` and the residual **#10**
-item in `security-review-and-hardening-plan.md` (etcd / controller-manager /
-scheduler metric listeners bound to `0.0.0.0`).
+Closes the etcd / controller-manager / scheduler metric listeners bound to
+`0.0.0.0`.
 
 Config: `talos/all/80-firewall.yaml` (default action + rules shared by every
 node) and `talos/control-plane/80-firewall.yaml` (control-plane-only services).
@@ -84,7 +83,7 @@ Sources: [Talos v1.14 Ingress Firewall docs][talos-fw];
 - **Pod → node traffic isn't masqueraded.** The Cilium NAT table on `miirym` only
   holds entries for off-cluster hosts (e.g. `192.168.5.70`), and CT entries show
   `10.42.0.184` (Prometheus) connecting directly to `192.168.5.5x:2381/10250/
-10257/10259/9100/9962/9965`. **Scrapes arrive from the pod IP, so rules must
+  10257/10259/9100/9962/9965`. **Scrapes arrive from the pod IP, so rules must
   allow `10.42.0.0/16`, not just the node IPs.** Talos' built-in pod↔pod accept
   doesn't cover this because the destination is a node IP.
 - Established inbound connections, grouped by port:
@@ -397,7 +396,7 @@ egress rule, so it's left out of this change.
 - Node `/32`s are hardcoded. Update both files when adding a node. Admin hosts
   need no change as long as they are on `192.168.5.0/24`.
 - Switching Cilium to tunnel mode would need UDP 8472 from the nodes. Enabling
-  WireGuard (finding S8) would need UDP 51871 from the nodes.
+  WireGuard would need UDP 51871 from the nodes.
 - The ICMP allowance is a global 5 pkt/s ([#11546][t11546]). A LAN ping flood
   could starve cilium-health ICMP probes and make health flap. This only
   affects monitoring; the datapath isn't touched.

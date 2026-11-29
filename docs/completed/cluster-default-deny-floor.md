@@ -133,8 +133,8 @@ carve-outs (DNS, apiserver, CSI, spegel), not part of this floor.
     ```
 
     (Fallback without the CLI: `kubectl -n kube-system exec <cilium-pod> -c
- cilium-agent -- hubble observe --server <hubble-relay-clusterIP>:80
- --verdict DROPPED --follow`.)
+    cilium-agent -- hubble observe --server <hubble-relay-clusterIP>:80
+    --verdict DROPPED --follow`.)
 
     **`toFQDNs` needs `ndots: 1`.** CoreDNS runs `autopath`, so under the
     default `ndots:5` the first search-path query (`name.<ns>.svc.cluster.local`)
@@ -150,21 +150,20 @@ carve-outs (DNS, apiserver, CSI, spegel), not part of this floor.
     `default-deny-egress`. Either CCNP can be removed independently to restore
     that direction instantly.
 
-4. **Soak + close out.** ✅ Done 2026-10-01: runbook moved to `docs/completed/`,
-   finding #1 marked Resolved in `security-review-and-hardening-plan.md`.
+4. **Soak + close out.** ✅ Done 2026-10-01: runbook moved to `docs/completed/`.
 
 ### Expected drops
 
 These show up in Hubble/Loki and are intended:
 
 - **qbittorrent ICMP** — `<world> -> media/qbittorrent ... ICMPv4
-DestinationUnreachable` (and the occasional `TTLExceeded`): unsolicited ICMP
+  DestinationUnreachable` (and the occasional `TTLExceeded`): unsolicited ICMP
   error replies from external BitTorrent peers, which the ingress floor is
   _supposed_ to drop. Actual BitTorrent on `:50413` is unaffected. Filter with
   `hubble observe --verdict DROPPED --follow | grep -v ICMP`.
 - **Plex NAT-PMP** — `media/plex -> reserved:host :5351/UDP`, hourly.
 - **Kubescape phone-home and unlisted registries** — `kubescape/node-agent ->
-api.armosec.io` (ARMO cloud, intentionally not allowed) and
+  api.armosec.io` (ARMO cloud, intentionally not allowed) and
   `kubescape/kubevuln -> <registry>:443` (e.g. `reg.kyverno.io`). kubevuln's
   CNP allows only `grype.anchore.io`, because SBOMs come from the node-agent,
   so registry lookups are expected to drop. The alert ignores all kubevuln →

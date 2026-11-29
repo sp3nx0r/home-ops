@@ -11,9 +11,8 @@ metrics/dashboards land in the existing Prometheus + Grafana stack.
 
 ## Why
 
-The [security hardening plan](./security-review-and-hardening-plan.md) calls out
-that Hubble is currently **disabled**, so the in-progress default-deny
-`CiliumNetworkPolicy` rollout (#1) has to be validated with
+Hubble is currently **disabled**, so the in-progress default-deny
+`CiliumNetworkPolicy` rollout has to be validated with
 `cilium monitor --type drop --type policy-verdict` on individual nodes. Hubble
 gives that same policy-verdict/drop visibility cluster-wide through Relay + UI,
 which directly supports finishing the default-deny work — the flow viewer shows

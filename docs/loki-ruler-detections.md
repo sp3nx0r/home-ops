@@ -4,8 +4,7 @@ Log-based alerting for the cluster: the Loki ruler evaluates LogQL alert rules
 that come from Git, and sends them to the existing Alertmanager → Discord.
 Security detections for the kube-apiserver audit log are written in
 [Sigma](https://sigmahq.io/) (vendored SigmaHQ rules plus homelab rules) and
-converted to LogQL with pySigma. Implements O6 and the first part of P2 in
-`docs/sre-and-security-evaluation.md`.
+converted to LogQL with pySigma.
 
 ## Pipeline
 

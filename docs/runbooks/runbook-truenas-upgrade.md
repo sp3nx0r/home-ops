@@ -50,7 +50,7 @@ a pod restart (see [runbook-restore-pvc.md](../backup-and-recovery/runbook-resto
 
 ## Prerequisites
 
-- Cluster access: `KUBECONFIG=/opt/home-ops/kubeconfig`
+- Cluster access: run from the repo root, where mise sets `KUBECONFIG=./kubeconfig`
 - Ansible venv initialized: `just ansible init`
 - TrueNAS SSH access: `ssh truenas_admin@192.168.5.40`
 - Encryption passphrase available (4 datasets: `tank/backups`, `tank/homelab`, `tank/media`, `tank/scratch`)

@@ -4,10 +4,11 @@ This is a GitOps mono-repo for a bare-metal Kubernetes homelab ("Securimancy Hom
 
 ## Agent Development Workflow
 
-Agents work in their own git worktree, never in the primary checkout `/opt/home-ops` (the owner's; edits and `git switch` there have clobbered uncommitted work). Use [Worktrunk](https://worktrunk.dev/) (`wt`):
+Agents work in their own git worktree, never in the primary checkout (the owner's; edits and `git switch` there have clobbered uncommitted work). Its path differs per machine; from any checkout or worktree it is `$MAIN` below. Use [Worktrunk](https://worktrunk.dev/) (`wt`):
 
 ```sh
-git fetch origin && wt switch --create <type>/<name> --base origin/main --no-cd   # → /opt/home-ops.<type>-<name>
+MAIN=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")   # primary checkout
+git fetch origin && wt switch --create <type>/<name> --base origin/main --no-cd   # → $MAIN.<type>-<name>
 wt list                                                                         # status, ahead/behind, per worktree
 wt remove <type>/<name>                                                         # after the PR merges
 ```

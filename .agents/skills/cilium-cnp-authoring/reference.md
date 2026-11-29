@@ -23,7 +23,7 @@ Cluster facts: pods `10.42.0.0/16`, services `10.43.0.0/16`, LAN `192.168.5.0/24
 ## Fan-out audit subagent prompt
 
 ```
-You are auditing CiliumNetworkPolicies in /opt/home-ops (Talos + Flux, Cilium CNI). Each namespaced CNP is an
+You are auditing CiliumNetworkPolicies in the home-ops repo (Talos + Flux, Cilium CNI). Each namespaced CNP is an
 ALLOWLIST on top of a cluster-wide default-deny floor. READ-ONLY: do not edit.
 CLUSTER FACTS: <pod/svc CIDRs, LAN IP map, intentional exceptions from reference.md>
 CILIUM SEMANTICS: `world` = all non-cluster IPs INCLUDING the LAN; allow rules are additive (an `except:` narrows

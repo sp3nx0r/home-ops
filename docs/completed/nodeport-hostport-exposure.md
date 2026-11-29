@@ -6,7 +6,7 @@
 > LoadBalancers that would allocate NodePorts. See
 > [Rollout record](#rollout-record-2026-10-05).
 
-Follow-up to the Talos host firewall plan (`completed/talos-host-firewall-plan.md`, PR
+Follow-up to the Talos host firewall plan (`talos-host-firewall-plan.md`, PR
 [#558](https://github.com/sp3nx0r/home-ops/pull/558)). Cilium's
 kube-proxy replacement serves NodePorts and hostPorts in eBPF at tc ingress,
 **before netfilter**, so the Talos firewall cannot filter them
@@ -89,7 +89,7 @@ answer on these ports.
   LAN → `nodeX:30021` → Spegel on `nodeY` would arrive as `remote-node` and be
   allowed. The hostPort path stays local and is unaffected.
 - **Enforced for new Services:** the Kyverno `ValidatingPolicy`
-  `require-lb-no-nodeports` (finding S7) denies any LoadBalancer Service
+  `require-lb-no-nodeports` denies any LoadBalancer Service
   without `allocateLoadBalancerNodePorts: false`.
 
 ## Rollout

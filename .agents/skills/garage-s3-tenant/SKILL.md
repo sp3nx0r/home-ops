@@ -14,7 +14,7 @@ Give a new app S3 access to Garage without starving the existing tenants (Loki, 
 - Worktree with `age.key` + kubeconfig symlinked (`home-ops-worktree-pr`). Read-only `kubectl exec` into `storage/garage-0`.
 - Facts: data PVC `data-garage-0` is **1Ti**, meta `meta-garage-0` 5Gi (iSCSI, expandable). Volsync backs **both up hourly** (`garage-data`, `garage-meta` ReplicationSources), so every tenant byte also grows the Kopia repo on the NAS.
 - Alert: `GarageDataVolumePredictedToFill` in `kubernetes/apps/o11y/kube-prometheus-stack/app/prometheusrule.yaml`.
-- `source /opt/home-ops/scripts/o11y.sh` for `tq`.
+- `source scripts/o11y.sh` from the repo or worktree for `tq`.
 
 ## Workflow
 
