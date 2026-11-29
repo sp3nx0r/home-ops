@@ -1,0 +1,14 @@
+---
+# Thread state (history with tool output). Not backed up: losing it only drops
+# conversation context, and threads are pruned 30 days after closing.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: holmes-discord-data
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: iscsi
+  resources:
+    requests:
+      storage: 1Gi
