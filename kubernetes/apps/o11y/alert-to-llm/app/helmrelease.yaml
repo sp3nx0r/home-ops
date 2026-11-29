@@ -22,7 +22,9 @@ spec:
               HOLMES_URL: http://holmesgpt-holmes.o11y.svc.cluster.local/api/chat
               HOLMES_MODEL: qwen-fast
               LISTEN_PORT: "8080"
-              WORKERS: "2"
+              # One investigation at a time: concurrent runs share one sardior model and each crawls past the timeout.
+              WORKERS: "1"
+              HOLMES_TIMEOUT: "1200"
             envFrom:
               - secretRef:
                   name: alert-to-llm-secret

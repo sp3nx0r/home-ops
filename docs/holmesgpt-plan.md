@@ -40,13 +40,13 @@ All in `o11y` beside Alertmanager.
 - `app/helmrepository.yaml` + `helmrelease.yaml` (`chart.spec`, since the chart isn't published as OCI). Key values:
     - `modelList.qwen-fast: {model: openai/qwen3.6-35b-a3b, api_base: "{{ env.OPENAI_API_BASE }}", api_key: "{{ env.OPENAI_API_KEY }}", temperature: 0}`
     - `toolsets`: `kubernetes/core`, `kubernetes/logs`, `prometheus/metrics` (Thanos URL), `grafana/loki` (gateway URL) and the custom `b2` toolset enabled. `bash`, `internet` and `robusta` disabled.
-    - `additionalEnvVars` from `holmesgpt-secret`: `OPENAI_API_KEY`, `HOLMES_API_KEY` and `B2_*`.
+    - `additionalEnvVars` from `holmesgpt-secret`: `OPENAI_API_KEY` and `B2_*`. No `HOLMES_API_KEY`: the operator (chart 0.48.0) can't send one and got 401 on every check, so the CNP is the only gate on `/api/*`. `OVERRIDE_MAX_CONTENT_SIZE`/`OVERRIDE_MAX_OUTPUT_TOKEN` match llama-swap's 128K context so Holmes compacts instead of overflowing.
     - `operator.enabled: true`. `podSecurityContext`/`containerSecurityContext`: non-root, drop ALL.
     - `mcpAddons.github.enabled: true`, `auth.githubApp.secretName: holmesgpt-github-app`, `config.toolsets: repos,issues,pull_requests`.
 - `app/secret.sops.yaml`, `app/github-app-secret.sops.yaml`.
 - `app/b2-tool.yaml`: ConfigMap holding a stdlib-only Python script, mounted into Holmes. B2's native API needs `b2_authorize_account` before every call, which a static-auth `type: http` toolset can't do. It exposes `list_buckets`, `bucket_lifecycle` and `recent_file_versions` only.
 - `app/ciliumnetworkpolicy.yaml`:
-    - Ingress to holmes `:5050` only from `alert-to-llm` and `holmes-operator`. The `/api/admin/*` endpoints are unauthenticated, so the CNP is their protection.
+    - Ingress to holmes `:5050` only from `alert-to-llm`, `holmes-operator` and `holmes-discord`. Holmes runs without an API key, so the CNP is the protection for every endpoint.
     - Egress: kube-apiserver `:6443`, Thanos query, Loki gateway, envoy-internal `:10443` (`llama.${SECRET_DOMAIN}`; sardior `:11437` only admits node IPs), the GitHub MCP pod, and `toFQDNs` for `api.backblazeb2.com`, `*.backblazeb2.com`, `api.github.com` and `github.com`. Needs `ndots: 1`.
 - `checks/healthchecks.yaml` (own `holmesgpt-checks` Kustomization): `ScheduledHealthCheck`s. Daily checks run every 3.5h, offset 15m from the `*/30` sweep, so only one at a time hits the shared model. Prompts name metrics verified in Thanos. The later checks target failure modes from this repo's fix history:
     - `cluster-error-sweep` (every 30m): bad pods, Warning events, failing Flux resources, Loki error spikes, firing alerts.
