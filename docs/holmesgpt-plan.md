@@ -1,0 +1,136 @@
+# HolmesGPT on sardior models
+
+> Status: manifests written 2026-11-29; awaiting PR and deploy.
+
+Run [HolmesGPT](https://github.com/HolmesGPT/holmesgpt) in-cluster as a read-only investigator. It looks into Alertmanager alerts and runs scheduled health checks through the HolmesGPT operator. It uses the local `qwen3.6-35b-a3b` model on sardior, so it spends no cloud tokens. Findings go to Discord, and proposed fixes go to GitHub issues or draft PRs.
+
+## Decisions
+
+| Topic             | Choice                                                                                                                                                                |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Mode              | In-cluster only, `robusta/holmes` chart `0.48.0` (Helm repo, not OCI). No Robusta platform.                                                                           |
+| Operator          | `operator.enabled: true`. Installs the `HealthCheck`, `ScheduledHealthCheck` and `TriggeredHealthCheck` CRDs (`holmesgpt.dev/v1alpha1`, alpha).                       |
+| Model             | `openai/qwen3.6-35b-a3b` at `http://192.168.5.70:11437/v1` with the existing sardior API key. Fast (84 tok/s) and 6 slots, so it doesn't starve coding sessions.      |
+| Alert trigger     | `alert-to-zeroclaw` is renamed to **`alert-to-llm`** and rebuilt: Alertmanager webhook → Holmes `/api/chat` → Discord.                                                |
+| Output            | Discord, via `alert-to-llm` (Holmes has no Discord destination). Operator checks use the `webhook` destination pointed at `alert-to-llm`.                             |
+| Kubernetes access | Chart default ClusterRole (`k8sRBAC: false`): get/list/watch only, no Secrets. Verified with `helm template`.                                                         |
+| GitHub            | `mcpAddons.github` with a GitHub App installed only on `home-ops`: contents read, issues + pull requests write. `config.tools` allowlist, no merge or push to `main`. |
+| B2 / TrueNAS      | Exporter metrics through Prometheus, plus read-only API toolsets (below).                                                                                             |
+| `bash` toolset    | Disabled (the chart enables it by default).                                                                                                                           |
+
+## Architecture
+
+```text
+Alertmanager ──webhook──▶ alert-to-llm ──POST /api/chat──▶ holmes (API :5050)
+                              │                                │ tools
+holmes-operator ──HTTP──▶ holmes                               ├─ kube-apiserver (read-only SA)
+   │ (Scheduled/Triggered HealthChecks)                        ├─ Thanos query, Loki gateway
+   └──webhook destination──▶ alert-to-llm                      ├─ b2 toolset (api.backblazeb2.com)
+                              │                                ├─ truenas toolset (192.168.5.40)
+                              └──▶ Discord webhook             ├─ github MCP addon (GitHub App)
+                                                               └─▶ sardior llama-swap :11437
+```
+
+## Components
+
+All in `o11y` beside Alertmanager.
+
+### `o11y/holmesgpt/`
+
+- `ks.yaml`: `dependsOn` kube-prometheus-stack and loki. Pulls in `cluster-secrets`.
+- `app/helmrepository.yaml` + `helmrelease.yaml` (`chart.spec`, since the chart isn't published as OCI). Key values:
+    - `modelList.qwen-fast: {model: openai/qwen3.6-35b-a3b, api_base: "{{ env.OPENAI_API_BASE }}", api_key: "{{ env.OPENAI_API_KEY }}", temperature: 0}`
+    - `toolsets`: `kubernetes/core`, `kubernetes/logs`, `prometheus/metrics` (Thanos URL), `grafana/loki` (gateway URL) and the custom `b2`/`truenas` toolsets enabled. `bash`, `internet` and `robusta` disabled.
+    - `additionalEnvVars` from `holmesgpt-secret`: `OPENAI_API_KEY`, `HOLMES_API_KEY`, `B2_*` and `TRUENAS_API_KEY`.
+    - `operator.enabled: true`. `podSecurityContext`/`containerSecurityContext`: non-root, drop ALL.
+    - `mcpAddons.github.enabled: true`, `auth.githubApp.secretName: holmesgpt-github-app`, `config.toolsets: repos,issues,pull_requests`.
+- `app/secret.sops.yaml`, `app/github-app-secret.sops.yaml`.
+- `app/b2-tool.yaml`: ConfigMap holding a stdlib-only Python script, mounted into Holmes. B2's native API needs `b2_authorize_account` before every call, which a static-auth `type: http` toolset can't do. It exposes `list_buckets`, `bucket_lifecycle` and `recent_file_versions` only.
+- `app/ciliumnetworkpolicy.yaml`:
+    - Ingress to holmes `:5050` only from `alert-to-llm` and `holmes-operator`. The `/api/admin/*` endpoints are unauthenticated, so the CNP is their protection.
+    - Egress: kube-apiserver `:6443`, Thanos query, Loki gateway, `192.168.5.70:11437`, `192.168.5.40:443`, the GitHub MCP pod, and `toFQDNs` for `api.backblazeb2.com`, `*.backblazeb2.com`, `api.github.com` and `github.com`. Needs `ndots: 1`.
+- `app/healthchecks.yaml`: starter `ScheduledHealthCheck`s for the operator test:
+    - `flux-health` (hourly): suspended or failed Kustomizations/HelmReleases.
+    - `backup-health` (daily): Volsync `ReplicationSource` last-sync age, `backblaze-exporter` freshness and TrueNAS cloud sync task state.
+    - `storage-health` (daily): TrueNAS pool/disk state, SMART results and iSCSI PVC errors.
+    - One `TriggeredHealthCheck` (`o11y-rollouts`) on Deployment rollouts in `o11y`. It watches only its own namespace, and Flux's `targetNamespace` pins it to `o11y`. To cover another namespace, ship a check from that namespace's app.
+
+### `o11y/alert-to-llm/` (rename of `alert-to-zeroclaw`)
+
+The old directory has only a stray `ocirepository.yaml` (the app was removed in `e63ef088`). Rebuild it as an app-template app running a stdlib Python adapter from a ConfigMap, the same pattern as the old adapter:
+
+- `POST /alert` (Alertmanager): drop resolved alerts and dedupe by fingerprint (TTL 1h). Build a prompt from the labels and annotations, include `runbook_url` when one is set, then call `/api/chat` (`model: qwen-fast`, `X-API-Key`). Post the `analysis` to Discord, truncated to fit Discord's limits, with a link to the alert.
+- `POST /healthcheck` (operator webhook destination): format the failed-check payload for Discord. The payload schema is undocumented. Log the raw body on the first run and tighten the formatter after that.
+- A single worker queue, so at most 2 investigations run at once against sardior. `/api/chat` timeout 600s.
+- Alertmanager gets an `alert-to-llm` receiver (`webhook_configs`, `send_resolved: false`) as a `continue: true` route on `severity=~warning|critical`, so the normal Discord alert still fires first.
+- CNP: ingress from Alertmanager and holmes-operator on `:8080`. Egress to holmes `:5050` and `discord.com`.
+
+## TrueNAS and B2 access
+
+- **TrueNAS 25.10**: a dedicated `holmes` user with a read-only API key (an ansible task in `tasks/truenas/access.yml`). Exposed as a `type: http` toolset limited to `GET` on `https://192.168.5.40/api/v2.0/{pool,disk,smart/test/results,cloudsync,replication,pool/snapshottask,alert/list,system/info}*`.
+    - REST is deprecated in 25.x and removed in 26.04. Migrating to JSON-RPC over WebSocket is follow-up work.
+    - `verify_ssl` depends on the NAS cert.
+- **B2**: a new application key with `listBuckets,listFiles,readBucketLifecycleRules` on the TrueNAS backup buckets only. Kept separate from the `backblaze-exporter` key so each can be revoked on its own.
+
+## Operator prerequisites (you)
+
+1. Create the GitHub App `home-ops-holmes`:
+    - Permissions: contents read, issues write, pull requests write, metadata read.
+    - Install it on `home-ops` only.
+    - Record the app ID, the installation ID and the private key.
+2. Create the B2 read-only key (scope above).
+3. Create the TrueNAS read-only API key (or let the ansible task do it).
+4. [x] Discord `#holmes` channel webhook (in `alert-to-llm-secret`).
+
+## Steps
+
+0. [x] Remove `docs/kube-agent-deployment.md` (superseded by this plan).
+
+1. [x] Rename `alert-to-zeroclaw` to `alert-to-llm`, and write the adapter, HelmRelease and CNP.
+2. [x] Add `o11y/holmesgpt` (chart, secrets, toolsets, CNP) and register both apps in `o11y/kustomization.yaml`.
+3. [x] Add the Alertmanager receiver and route.
+4. [ ] Run `flux-local` and `kubeconform` locally, then open the PR.
+5. [ ] After merge, validate:
+    - `kubectl -n o11y port-forward svc/holmesgpt-holmes 5050:80` and `POST /api/chat` "which pods are not ready?". Confirm tool calls succeed and no Hubble drops.
+    - Ask about the B2 bucket lifecycle and the TrueNAS pool state, to confirm each toolset.
+    - `kubectl get shc,hc -n o11y`. Rerun one with `kubectl annotate hc <name> holmesgpt.dev/rerun=true --overwrite` and confirm a Discord post.
+    - Fire a test alert with `amtool alert add HolmesTest severity=warning` and confirm the Discord investigation.
+    - Ask Holmes to open a test issue, to confirm the GitHub App writes as the bot.
+
+## Guardrails (carried over from the retired kube-agent plan)
+
+HolmesGPT replaces the unbuilt Hermes-based `kube-agent` design. Its threat model still applies.
+
+- **The real risk is prompt injection, not container escape.** Alert text, pod logs and GitHub content are untrusted input. A kernel sandbox (gVisor) would need a Talos secureboot schematic rebuild and doesn't address this threat. Instead, rely on read-only RBAC, FQDN-scoped egress, short-lived App tokens and a human merge gate.
+- **PR doctrine.** Put it in `alert-to-llm`'s `additional_system_prompt` and in the operator check queries:
+    - PRs open as **draft**, and a human merges.
+    - One issue per PR. Search existing issues and PRs before opening a new one.
+    - Never target `main` directly.
+    - Never touch `*.sops.yaml`.
+    - Local qwen output is "propose, never trust".
+- **GitHub App**: reuse the kube-agent design (`home-ops-agent[bot]`, installed on `home-ops` only, no webhook, ~1h installation tokens). Holmes's `github-app-mcp` mints the tokens, so the custom `gh-app-token` script is no longer needed. Add **Issues: write** for findings that aren't PRs.
+- **Branch ruleset on `main`** is the hard backstop:
+    - Require a PR + 1 approval and the `flux-local` check.
+    - Block force-push and deletion.
+    - Leave the bypass list **empty**, so the App can't merge its own PRs.
+- **Observability**: Holmes and adapter stdout already ships to Loki through Vector. No OTel (there's no trace backend).
+
+## Also from kube-agent
+
+- **Metric triggers**: add a `PrometheusRule` beside `alert-to-llm` for container OOMKilled, `ImagePullBackOff`/`ErrImagePull` and a high restart rate, unless kube-prometheus-stack defaults already cover them. These flow through the same alert path.
+- **Cluster error sweep**: a `ScheduledHealthCheck` every 30m that looks for bad pods, Warning events, failing Flux resources and error spikes in Loki, then cross-checks firing alerts. It replaces Hermes's cron sweep.
+- Replace the commented `kube-agent` receiver stub in the kube-prometheus-stack HelmRelease with the `alert-to-llm` receiver.
+
+## Implementation notes
+
+- **The GitHub App has Contents read.** Holmes can open and comment on issues and PRs, but it can't push branches. That means no fix PRs for now, and nothing it could merge. If you later want draft fix PRs, grant Contents write and add the `main` ruleset first.
+- **`k8sRBAC` must stay `false`.** Setting it `true` makes the chart disable `kubernetes/core` and `kubernetes/logs`.
+- **The Thanos and Loki CNPs now admit `app: holmes`**, and Alertmanager's egress admits `alert-to-llm`.
+- **Security detections (`category=security`) are not sent to Holmes**, because their labels carry attacker-controlled text.
+- **Flux applies the CRDs** (`crds: CreateReplace`), so the `ScheduledHealthCheck`s may fail the first reconcile until the CRDs exist. The next interval fixes it.
+
+## Risks
+
+- **Operator is alpha.** CRD fields can change between chart versions, so read the changelogs before merging Renovate bumps.
+- **Small-model quality.** Investigations may be shallow or hallucinate tool output. Switching `alert-to-llm` to `qwen3.8-27b` for critical alerts is a one-line change.
+- **Load on sardior.** An alert storm is capped by the adapter queue and fingerprint dedupe.

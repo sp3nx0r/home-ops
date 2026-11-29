@@ -1,0 +1,41 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: holmesgpt-b2-tool
+data:
+  b2.py: |
+    """Read-only Backblaze B2 queries for Holmes. Stdlib only."""
+    import base64, json, os, sys, urllib.request
+
+    def call(url, data=None, headers=None):
+        req = urllib.request.Request(url, data=json.dumps(data).encode() if data is not None else None, headers=headers or {})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.load(r)
+
+    def auth():
+        cred = base64.b64encode(f"{os.environ['B2_APPLICATION_KEY_ID']}:{os.environ['B2_APPLICATION_KEY']}".encode()).decode()
+        a = call("https://api.backblazeb2.com/b2api/v3/b2_authorize_account", headers={"Authorization": f"Basic {cred}"})
+        api = a["apiInfo"]["storageApi"]
+        return a["accountId"], api["apiUrl"], {"Authorization": a["authorizationToken"]}
+
+    def main():
+        cmd, args = sys.argv[1], sys.argv[2:]
+        acct, url, h = auth()
+        buckets = call(f"{url}/b2api/v3/b2_list_buckets", {"accountId": acct}, h)["buckets"]
+        if cmd == "list_buckets":
+            out = [{"name": b["bucketName"], "type": b["bucketType"], "lifecycleRules": b.get("lifecycleRules"),
+                    "fileLock": b.get("fileLockConfiguration", {}).get("value", {}).get("isFileLockEnabled")} for b in buckets]
+        elif cmd == "recent_files":
+            b = next((b for b in buckets if b["bucketName"] == args[0]), None)
+            if not b:
+                sys.exit(f"bucket {args[0]!r} not visible to this key")
+            r = call(f"{url}/b2api/v3/b2_list_file_versions",
+                     {"bucketId": b["bucketId"], "prefix": args[1] if len(args) > 1 else "", "maxFileCount": 100}, h)
+            files = sorted(r["files"], key=lambda f: f["uploadTimestamp"], reverse=True)[:25]
+            out = [{"name": f["fileName"], "action": f["action"], "bytes": f["contentLength"], "uploadTimestamp": f["uploadTimestamp"]} for f in files]
+        else:
+            sys.exit(f"unknown command {cmd}")
+        print(json.dumps(out, indent=1))
+
+    main()

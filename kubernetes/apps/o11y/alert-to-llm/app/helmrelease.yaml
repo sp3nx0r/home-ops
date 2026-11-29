@@ -1,0 +1,74 @@
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/helm.toolkit.fluxcd.io/helmrelease_v2.json
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: alert-to-llm
+spec:
+  chartRef:
+    kind: OCIRepository
+    name: alert-to-llm
+  interval: 1h
+  values:
+    controllers:
+      alert-to-llm:
+        containers:
+          app:
+            image:
+              repository: docker.io/library/python
+              tag: 3.14-alpine@sha256:5862d971d1f0ae26b258cefa4e893556b1d3aba81bd2ff30888704ad378bab67
+            command: ["python", "-u", "/app/adapter.py"]
+            env:
+              HOLMES_URL: http://holmesgpt-holmes.o11y.svc.cluster.local/api/chat
+              HOLMES_MODEL: qwen-fast
+              LISTEN_PORT: "8080"
+              WORKERS: "2"
+            envFrom:
+              - secretRef:
+                  name: alert-to-llm-secret
+            probes:
+              liveness: &probes
+                enabled: true
+                custom: true
+                spec:
+                  httpGet:
+                    path: /healthz
+                    port: 8080
+                  periodSeconds: 30
+              readiness: *probes
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities: { drop: ["ALL"] }
+            resources:
+              requests:
+                cpu: 5m
+                memory: 64Mi
+              limits:
+                memory: 128Mi
+    defaultPodOptions:
+      annotations:
+        reloader.stakater.com/auto: "true"
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      # toFQDNs egress (discord.com) only matches with ndots:1.
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "1"
+    persistence:
+      script:
+        type: configMap
+        name: alert-to-llm-script
+        globalMounts:
+          - path: /app
+            readOnly: true
+    service:
+      app:
+        ports:
+          http:
+            port: 8080

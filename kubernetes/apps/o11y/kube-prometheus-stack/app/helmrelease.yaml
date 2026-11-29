@@ -92,11 +92,10 @@ spec:
                   - {{ if eq .Labels.severity "critical" }}🚨{{ else }}⚠️{{ end }} {{ if .Annotations.summary }}{{ .Annotations.summary }}{{ else }}{{ .Labels.alertname }}{{ end }}
                     -# since {{ .StartsAt.Format "Jan 02 15:04 MST" }}{{ if .Annotations.runbook_url }} · [runbook]({{ .Annotations.runbook_url }}){{ end }}{{ if .Annotations.sigma_rule }} · [rule]({{ .Annotations.sigma_rule }}){{ end }}
                   {{- end }}
-          # Uncomment with kube-agent deployment:
-          # - name: kube-agent
-          #   webhook_configs:
-          #     - url: http://kube-agent.kube-agent.svc.cluster.local:8080/alert
-          #       send_resolved: false
+          - name: alert-to-llm
+            webhook_configs:
+              - url: http://alert-to-llm.o11y.svc.cluster.local:8080/alert
+                send_resolved: false
         route:
           receiver: blackhole
           group_by:
@@ -112,6 +111,16 @@ spec:
             - receiver: blackhole
               matchers:
                 - alertname = Watchdog
+            # HolmesGPT investigates warnings/criticals first, then routing
+            # continues so the plain Discord notification still fires. Security
+            # detections stay out: their labels carry attacker-controlled text.
+            - receiver: alert-to-llm
+              matchers:
+                - severity =~ critical|warning
+                - category != security
+              group_wait: 2m
+              repeat_interval: 24h
+              continue: true
             # Node / infrastructure down. Grouped per-node and re-notified
             # hourly (instead of the global 12h repeat) so a node that stays
             # down keeps nagging until it recovers. Must precede the generic
@@ -140,13 +149,6 @@ spec:
               matchers:
                 - severity =~ critical|warning
               group_wait: 30s
-              # continue: true  # re-enable with kube-agent route below
-            # Uncomment with kube-agent deployment:
-            # - receiver: kube-agent
-            #   matchers:
-            #     - severity =~ critical|warning
-            #   group_wait: 2m
-            #   repeat_interval: 24h
 
     kubeEtcd:
       service:

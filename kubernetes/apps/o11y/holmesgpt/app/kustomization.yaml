@@ -1,0 +1,12 @@
+---
+# yaml-language-server: $schema=https://json.schemastore.org/kustomization
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ./b2-tool.yaml
+  - ./ciliumnetworkpolicy.yaml
+  - ./github-app-secret.sops.yaml
+  - ./healthchecks.yaml
+  - ./helmrelease.yaml
+  - ./helmrepository.yaml
+  - ./secret.sops.yaml

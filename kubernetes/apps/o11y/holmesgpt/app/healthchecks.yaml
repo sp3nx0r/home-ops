@@ -1,0 +1,77 @@
+---
+apiVersion: holmesgpt.dev/v1alpha1
+kind: ScheduledHealthCheck
+metadata:
+  name: cluster-error-sweep
+spec:
+  schedule: "*/30 * * * *"
+  timeout: 300
+  mode: alert
+  query: >-
+    Sweep the cluster for problems. Find pods that are not Ready, crash-looping or
+    pending; recent Warning events; Flux Kustomizations or HelmReleases that are
+    suspended, not Ready or failing; and error spikes in Loki over the last 30 minutes.
+    Cross-check against currently firing alerts in Prometheus (ALERTS{alertstate="firing"}).
+    Fail only for problems that need a human; ignore known noise and completed Jobs.
+  destinations:
+    - type: webhook
+      config:
+        webhook_url: http://alert-to-llm.o11y.svc.cluster.local:8080/healthcheck
+---
+apiVersion: holmesgpt.dev/v1alpha1
+kind: ScheduledHealthCheck
+metadata:
+  name: backup-health
+spec:
+  schedule: "0 13 * * *"
+  timeout: 300
+  mode: alert
+  query: >-
+    Check backups end to end. Volsync ReplicationSources: any whose last sync is older
+    than 26 hours or that report errors. TrueNAS: cloud sync tasks to Backblaze B2 and
+    their last run state, and periodic snapshot tasks. B2: the backup buckets still
+    receive new file versions within the last 2 days and keep their lifecycle rules.
+    Also check the backblaze-exporter metrics are fresh. Fail if any backup is stale or failing.
+  destinations:
+    - type: webhook
+      config:
+        webhook_url: http://alert-to-llm.o11y.svc.cluster.local:8080/healthcheck
+---
+apiVersion: holmesgpt.dev/v1alpha1
+kind: ScheduledHealthCheck
+metadata:
+  name: storage-health
+spec:
+  schedule: "30 13 * * *"
+  timeout: 300
+  mode: alert
+  query: >-
+    Check storage health. TrueNAS: pool status and errors, last scrub, disk and SMART
+    test results, active alerts. Kubernetes: PVCs not Bound, democratic-csi iSCSI errors
+    in Loki, and truenas-exporter metrics for pool capacity above 80%. Fail on any
+    degraded pool, failing disk or storage errors.
+  destinations:
+    - type: webhook
+      config:
+        webhook_url: http://alert-to-llm.o11y.svc.cluster.local:8080/healthcheck
+---
+apiVersion: holmesgpt.dev/v1alpha1
+kind: TriggeredHealthCheck
+metadata:
+  # Flux targetNamespace pins this to o11y; it watches o11y Deployments.
+  name: o11y-rollouts
+spec:
+  deploymentRollout:
+    selector: {}
+  delaySeconds: 600
+  cooldownSeconds: 3600
+  timeout: 300
+  mode: alert
+  query: >-
+    Deployment {{ .deployment }} in {{ .namespace }} rolled out {{ .new.image }} (was
+    {{ .old.image }}). Check it is Ready, not restarting, and its logs show no new errors
+    since the rollout. Fail only if the rollout made things worse.
+  destinations:
+    - type: webhook
+      config:
+        webhook_url: http://alert-to-llm.o11y.svc.cluster.local:8080/healthcheck

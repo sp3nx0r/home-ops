@@ -15,7 +15,8 @@ spec:
       app.kubernetes.io/component: gateway
   ingress:
     # Log push (vector agent in kube-system + vector-syslog in o11y, both carry
-    # name=vector) and Grafana datasource queries (server-side proxy) hit nginx :8080
+    # name=vector) and Grafana datasource queries (server-side proxy) and HolmesGPT
+    # LogQL queries hit nginx :8080
     - fromEndpoints:
         - matchLabels:
             io.kubernetes.pod.namespace: kube-system
@@ -26,6 +27,9 @@ spec:
         - matchLabels:
             io.kubernetes.pod.namespace: o11y
             app.kubernetes.io/name: grafana
+        - matchLabels:
+            io.kubernetes.pod.namespace: o11y
+            app: holmes
       toPorts:
         - ports:
             - port: "8080"
