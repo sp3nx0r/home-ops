@@ -45,7 +45,7 @@ nas-unlock *args:
 [doc('Scale down iSCSI workloads before NAS maintenance')]
 [group('ansible')]
 iscsi-drain *args:
-    "{{ play }}" playbooks/iscsi-restart-pods.yml -e maintenance_mode=drain {{ args }}
+    "{{ play }}" playbooks/iscsi-restart-pods.yml -e maintenance_mode=drain -e confirm_restart="$([ -t 0 ] && echo true || echo false)" {{ args }}
 
 [doc('Scale iSCSI workloads back up after NAS maintenance')]
 [group('ansible')]
@@ -55,7 +55,7 @@ iscsi-restore *args:
 [doc('Drain and restore iSCSI workloads in one pass (post-outage recovery)')]
 [group('ansible')]
 iscsi-restart *args:
-    "{{ play }}" playbooks/iscsi-restart-pods.yml -e maintenance_mode=full {{ args }}
+    "{{ play }}" playbooks/iscsi-restart-pods.yml -e maintenance_mode=full -e confirm_restart="$([ -t 0 ] && echo true || echo false)" {{ args }}
 
 [doc('Scrub zero-byte Kopia index files from VolSync cache PVCs')]
 [group('ansible')]

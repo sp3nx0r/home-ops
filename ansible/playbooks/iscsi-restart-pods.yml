@@ -16,7 +16,8 @@
   vars:
     storage_class: iscsi
     grace_period: 30
-    confirm_restart: "{{ lookup('pipe', 'test -t 0 && echo true || echo false') | bool }}"
+    # Set by the just recipe: a pipe lookup runs in a worker whose stdin is never the TTY.
+    confirm_restart: false
     maintenance_mode: full
     state_file: "{{ lookup('env', 'HOME') }}/.cache/home-ops/iscsi-maintenance-state.json"
     volsync_controller_namespace: volsync-system
