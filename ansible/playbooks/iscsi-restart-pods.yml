@@ -152,15 +152,33 @@
                           replicaset_owner[(namespace, name)] = owner["name"]
 
               replica_count = {}
-              for deployment in deployments:
-                  namespace = deployment["metadata"]["namespace"]
-                  name = deployment["metadata"]["name"]
-                  replica_count[(namespace, "deployment", name)] = deployment.get("spec", {}).get("replicas", 1)
+              labels = {}
+              for kind, items in (("deployment", deployments), ("statefulset", statefulsets)):
+                  for item in items:
+                      key = (item["metadata"]["namespace"], kind, item["metadata"]["name"])
+                      replica_count[key] = item.get("spec", {}).get("replicas", 1)
+                      labels[key] = item["metadata"].get("labels") or {}
 
-              for statefulset in statefulsets:
-                  namespace = statefulset["metadata"]["namespace"]
-                  name = statefulset["metadata"]["name"]
-                  replica_count[(namespace, "statefulset", name)] = statefulset.get("spec", {}).get("replicas", 1)
+              flux_kinds = {
+                  "helmrelease": "helmreleases.helm.toolkit.fluxcd.io",
+                  "kustomization": "kustomizations.kustomize.toolkit.fluxcd.io",
+              }
+              flux_suspended = {}
+              for kind, resource in flux_kinds.items():
+                  for item in kubectl("get", resource, "--all-namespaces", "-o", "json")["items"]:
+                      meta = item["metadata"]
+                      flux_suspended[(kind, meta["namespace"], meta["name"])] = bool(item["spec"].get("suspend"))
+
+              # The Flux object that would scale a workload back up mid-maintenance:
+              # its HelmRelease on upgrade, or its Kustomization on every reconcile.
+              def flux_owner(key):
+                  lbl = labels.get(key, {})
+                  for kind, group in (("helmrelease", "helm"), ("kustomization", "kustomize")):
+                      name = lbl.get(f"{group}.toolkit.fluxcd.io/name")
+                      namespace = lbl.get(f"{group}.toolkit.fluxcd.io/namespace")
+                      if name and namespace and (kind, namespace, name) in flux_suspended:
+                          return (kind, namespace, name)
+                  return None
 
               workloads = {}
               affected_pods = []
@@ -222,8 +240,22 @@
                   else:
                       orphan_pods.append({"namespace": namespace, "name": name})
 
+              owner_keys = {flux_owner(key) for key in workloads}
+              owner_keys.add(flux_owner(("{{ volsync_controller_namespace }}", "deployment", "{{ volsync_controller_deployment }}")))
+              owner_keys.discard(None)
+              # Already-suspended owners are left alone so restore doesn't resume them.
+              flux_owners = [
+                  {"kind": kind, "resource": flux_kinds[kind], "namespace": ns, "name": name}
+                  for kind, ns, name in sorted(owner_keys) if not flux_suspended[(kind, ns, name)]
+              ]
+              flux_already_suspended = [
+                  f"{kind}/{ns}/{name}" for kind, ns, name in sorted(owner_keys) if flux_suspended[(kind, ns, name)]
+              ]
+
               print(json.dumps({
                   "pvc_count": len(iscsi_pvcs),
+                  "flux_owners": flux_owners,
+                  "flux_already_suspended": flux_already_suspended,
                   "workloads": sorted(workloads.values(), key=lambda item: (item["namespace"], item["kind"], item["name"])),
                   "affected_pods": sorted(affected_pods, key=lambda item: (item["namespace"], item["name"])),
                   "orphan_jobs": sorted(orphan_jobs.values(), key=lambda item: (item["namespace"], item["name"])),
@@ -272,6 +304,18 @@
           loop_control:
             label: "{{ item.namespace }}/{{ item.name }}"
 
+        - name: Display Flux owners to suspend
+          ansible.builtin.debug:
+            msg: "Will suspend {{ item.kind }} {{ item.namespace }}/{{ item.name }} until restore"
+          loop: "{{ _iscsi_restart.flux_owners }}"
+          loop_control:
+            label: "{{ item.kind }}/{{ item.namespace }}/{{ item.name }}"
+
+        - name: Display Flux owners already suspended
+          ansible.builtin.debug:
+            msg: "Already suspended, will leave as is: {{ _iscsi_restart.flux_already_suspended }}"
+          when: _iscsi_restart.flux_already_suspended | length > 0
+
         - name: Require explicit confirmation when there is no terminal to prompt on
           ansible.builtin.assert:
             that: confirm_restart | bool or (confirm | default('no')) == 'yes'
@@ -281,7 +325,8 @@
         - name: Confirm maintenance action
           ansible.builtin.pause:
             prompt: >-
-              About to scale down {{ _iscsi_restart.workloads | length }} workloads
+              About to suspend {{ _iscsi_restart.flux_owners | length }} Flux objects,
+              scale down {{ _iscsi_restart.workloads | length }} workloads
               and delete {{ _iscsi_restart.orphan_jobs | length }} orphan jobs
               plus {{ _iscsi_restart.orphan_pods | length }} orphan pods.
               Press Enter to continue or Ctrl+C to abort
@@ -292,6 +337,44 @@
     - name: Drain iSCSI workloads
       when: maintenance_mode in ['full', 'drain']
       block:
+        - name: Ensure state directory exists
+          ansible.builtin.file:
+            path: "{{ state_file | dirname }}"
+            state: directory
+            mode: "0700"
+          when: maintenance_mode == 'drain'
+
+        # Saved first so a drain that fails partway can still be restored/resumed.
+        - name: Save maintenance state
+          ansible.builtin.copy:
+            dest: "{{ state_file }}"
+            mode: "0600"
+            content: "{{ _maintenance_state | to_nice_json }}"
+          vars:
+            _maintenance_state:
+              pvc_count: "{{ _iscsi_restart.pvc_count }}"
+              flux_owners: "{{ _iscsi_restart.flux_owners }}"
+              workloads: "{{ _iscsi_restart.workloads }}"
+              affected_pods: "{{ _iscsi_restart.affected_pods }}"
+              orphan_jobs: "{{ _iscsi_restart.orphan_jobs }}"
+              orphan_pods: "{{ _iscsi_restart.orphan_pods }}"
+              volsync_replicas: "{{ _original_volsync_replicas }}"
+              operator_workloads: "{{ operator_workloads }}"
+          when: maintenance_mode == 'drain'
+
+        # Before scaling down, so a reconcile can't scale anything back up mid-drain.
+        - name: Suspend Flux owners of drained workloads
+          ansible.builtin.command:
+            cmd: >-
+              kubectl --namespace {{ item.namespace }}
+              patch {{ item.resource }} {{ item.name }}
+              --type merge
+              --patch '{"spec":{"suspend":true}}'
+          loop: "{{ _iscsi_restart.flux_owners }}"
+          loop_control:
+            label: "{{ item.kind }}/{{ item.namespace }}/{{ item.name }}"
+          changed_when: true
+
         - name: Scale VolSync controller down
           ansible.builtin.command:
             cmd: >-
@@ -403,33 +486,11 @@
             label: "{{ item.item.namespace }}/{{ item.item.name }}"
           when: item.rc | default(1) != 0
 
-        - name: Ensure state directory exists
-          ansible.builtin.file:
-            path: "{{ state_file | dirname }}"
-            state: directory
-            mode: "0700"
-          when: maintenance_mode == 'drain'
-
-        - name: Save maintenance state
-          ansible.builtin.copy:
-            dest: "{{ state_file }}"
-            mode: "0600"
-            content: "{{ _maintenance_state | to_nice_json }}"
-          vars:
-            _maintenance_state:
-              pvc_count: "{{ _iscsi_restart.pvc_count }}"
-              workloads: "{{ _iscsi_restart.workloads }}"
-              affected_pods: "{{ _iscsi_restart.affected_pods }}"
-              orphan_jobs: "{{ _iscsi_restart.orphan_jobs }}"
-              orphan_pods: "{{ _iscsi_restart.orphan_pods }}"
-              volsync_replicas: "{{ _original_volsync_replicas }}"
-              operator_workloads: "{{ operator_workloads }}"
-          when: maintenance_mode == 'drain'
-
         - name: Drain summary
           ansible.builtin.debug:
             msg: >-
-              Drain complete. {{ _iscsi_restart.workloads | length }} workloads scaled to 0,
+              Drain complete. {{ _iscsi_restart.flux_owners | length }} Flux objects suspended,
+              {{ _iscsi_restart.workloads | length }} workloads scaled to 0,
               VolSync scaled to 0 (saved original={{ _original_volsync_replicas }}).
               State saved to {{ state_file }}.
           when: maintenance_mode == 'drain'
@@ -541,6 +602,22 @@
           changed_when: false
           when: _original_volsync_replicas | int > 0
 
+        # After scale-up, so the state file (not a reconcile) sets replica counts.
+        # The spec change bumps generation, so each one reconciles right away.
+        - name: Resume Flux owners suspended by the drain
+          ansible.builtin.command:
+            cmd: >-
+              kubectl --namespace {{ item.namespace }}
+              patch {{ item.resource }} {{ item.name }}
+              --type merge
+              --patch '{"spec":{"suspend":false}}'
+          loop: "{{ _iscsi_restart.flux_owners | default([]) }}"
+          loop_control:
+            label: "{{ item.kind }}/{{ item.namespace }}/{{ item.name }}"
+          register: _flux_resume
+          changed_when: _flux_resume.rc == 0
+          failed_when: _flux_resume.rc != 0 and 'NotFound' not in _flux_resume.stderr
+
         - name: Remove maintenance state file
           ansible.builtin.file:
             path: "{{ state_file }}"
@@ -553,5 +630,6 @@
           ansible.builtin.debug:
             msg: >-
               Restore complete. {{ _ready }}/{{ _iscsi_restart.workloads | length }} workloads rolled out,
-              and VolSync restored to {{ _original_volsync_replicas }} replicas.
+              VolSync restored to {{ _original_volsync_replicas }} replicas,
+              and {{ _iscsi_restart.flux_owners | default([]) | length }} Flux objects resumed.
               Run 'kubectl get pods -A | grep -v Running' to check remaining issues.

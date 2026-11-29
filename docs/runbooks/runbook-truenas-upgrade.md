@@ -32,12 +32,13 @@ sessions automatically. Only scale down **workloads** that hold iSCSI PVCs.
 
 ### Lessons from prior maintenance
 
-| Date     | Event                                                | Outcome                                                                                                                                                      |
-| -------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| May 2026 | CVE patch to 25.10.3.1 (reboot, no preemptive drain) | Cluster self-healed after `just ansible nas-unlock`; brief alert storm                                                                                       |
-| May 2026 | NAS reboot without preemptive drain                  | iSCSI ext4 volumes went read-only; mass pod restart + `e2fsck` recovery needed; led to `just ansible iscsi-restart`                                          |
-| Aug 2026 | Planned upgrade with preemptive drain                | `just ansible iscsi-restore` brought 27 workloads back; a few pods failed on first mount timing — pod restart was enough; **Volsync restore was not needed** |
-| Nov 2026 | Root-caused the read-only failures                   | iSCSI 120 s `replacement_timeout`, plus NFS/iSCSI autostarting before unlock. Autostart disabled; the timeout fix waits on Talos 1.15                        |
+| Date     | Event                                                | Outcome                                                                                                                                                                |
+| -------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| May 2026 | CVE patch to 25.10.3.1 (reboot, no preemptive drain) | Cluster self-healed after `just ansible nas-unlock`; brief alert storm                                                                                                 |
+| May 2026 | NAS reboot without preemptive drain                  | iSCSI ext4 volumes went read-only; mass pod restart + `e2fsck` recovery needed; led to `just ansible iscsi-restart`                                                    |
+| Aug 2026 | Planned upgrade with preemptive drain                | `just ansible iscsi-restore` brought 27 workloads back; a few pods failed on first mount timing — pod restart was enough; **Volsync restore was not needed**           |
+| Nov 2026 | Root-caused the read-only failures                   | iSCSI 120 s `replacement_timeout`, plus NFS/iSCSI autostarting before unlock. Autostart disabled; the timeout fix waits on Talos 1.15                                  |
+| Nov 2026 | Upgrade to 25.10.8 with preemptive drain             | Flux re-applied `volsync-test`'s `replicas: 1` mid-window, so its volume went read-only; fixed by scale 0 → 1. Drain now suspends the Flux owners of drained workloads |
 
 **Recommendation:** Always **preemptively drain** iSCSI workloads before a
 TrueNAS reboot. This cleanly unstages volumes before targets disappear and
@@ -81,8 +82,12 @@ tolerates point releases.
 
 ### Phase 1 — Drain iSCSI workloads (pre-upgrade)
 
-Scale down all deployments/statefulsets using iSCSI PVCs and pause Volsync.
-Replica counts are saved to `~/.cache/home-ops/iscsi-maintenance-state.json`.
+Suspend the Flux HelmRelease/Kustomization behind each affected workload (and
+VolSync), then scale down all deployments/statefulsets using iSCSI PVCs and
+pause Volsync. Without the suspend, a Kustomization reconcile or a HelmRelease
+upgrade can scale a workload back up mid-window. Objects that were already
+suspended are left alone. Replica counts and the suspended list are saved to
+`~/.cache/home-ops/iscsi-maintenance-state.json`.
 
 ```bash
 just ansible iscsi-drain
@@ -161,9 +166,11 @@ just ansible iscsi-restore
 ```
 
 It first checks over SSH that no datasets are locked and that NFS and iSCSI are
-`RUNNING`, and stops (pointing at `just ansible nas-unlock`) if not. It then reads replica counts from `~/.cache/home-ops/iscsi-maintenance-state.json`
+`RUNNING`, and stops (pointing at `just ansible nas-unlock`) if not. It then
+reads replica counts from `~/.cache/home-ops/iscsi-maintenance-state.json`
 (written by `just ansible iscsi-drain`), scales each deployment/statefulset back
-up, restores the Volsync controller, and waits for rollouts. It does **not**
+up, restores the Volsync controller, waits for rollouts, and resumes only the
+Flux objects the drain suspended. It does **not**
 restore PVC data from Kopia — it only brings workloads back online.
 
 | Task                         | When to use                                                      |
