@@ -46,6 +46,31 @@ spec:
               The exporter service may be down or unreachable.
           labels:
             severity: warning
+    - name: sardior-mtls.rules
+      rules:
+        - alert: SardiorServerCertExpiring
+          expr: (sardior_tls_cert_not_after_seconds{job="sardior-node"} - time()) < 30 * 86400
+          for: 1h
+          annotations:
+            summary: >-
+              sardior mTLS certificate {{ $labels.cert }} expires in under 30 days
+            description: >-
+              envoy-internal will reject sardior once it expires. For the server cert, run
+              `just ansible ms-s1 --tags mtls` (re-issues it when under 60 days); CA certs
+              need a planned rotation (docs/sardior-backend-mtls-plan.md).
+          labels:
+            severity: warning
+        - alert: SardiorCertExpiryMetricAbsent
+          expr: absent(sardior_tls_cert_not_after_seconds{job="sardior-node",cert="server"})
+          for: 2d
+          annotations:
+            summary: >-
+              sardior mTLS certificate expiry metric is missing
+            description: >-
+              The sardior-cert-expiry timer or node-exporter's textfile collector stopped
+              reporting, so certificate expiry is no longer watched.
+          labels:
+            severity: warning
     - name: sardior-llama.rules
       rules:
         - alert: LlamaModelDown

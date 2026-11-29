@@ -1,37 +1,4 @@
 ---
-apiVersion: v1
-kind: Service
-metadata:
-  name: dnd-proxy
-spec:
-  ports:
-    - name: frontend
-      port: 5173
-      targetPort: 5173
-    - name: backend
-      port: 8765
-      targetPort: 8765
----
-apiVersion: discovery.k8s.io/v1
-kind: EndpointSlice
-metadata:
-  name: dnd-proxy
-  labels:
-    kubernetes.io/service-name: dnd-proxy
-addressType: IPv4
-ports:
-  - name: frontend
-    port: 5173
-    protocol: TCP
-  - name: backend
-    port: 8765
-    protocol: TCP
-endpoints:
-  - addresses:
-      - 192.168.5.70
-    conditions:
-      ready: true
----
 # yaml-language-server: $schema=https://k8s-schemas.home-operations.com/gateway.networking.k8s.io/httproute_v1.json
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -50,8 +17,52 @@ spec:
             type: PathPrefix
             value: /api
       backendRefs:
-        - name: dnd-proxy
-          port: 8765
+        - group: gateway.envoyproxy.io
+          kind: Backend
+          name: dnd-proxy-backend
     - backendRefs:
-        - name: dnd-proxy
-          port: 5173
+        - group: gateway.envoyproxy.io
+          kind: Backend
+          name: dnd-proxy-frontend
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/gateway.envoyproxy.io/backend_v1alpha1.json
+# sardior over mTLS (docs/sardior-backend-mtls-plan.md); certs from default/sardior-mtls.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: Backend
+metadata:
+  name: dnd-proxy-backend
+spec:
+  endpoints:
+    - ip:
+        address: 192.168.5.70
+        port: 18765
+  tls:
+    sni: sardior.internal
+    caCertificateRefs:
+      - group: ""
+        kind: ConfigMap
+        name: sardior-server-ca
+    clientCertificateRef:
+      kind: Secret
+      name: envoy-sardior-client-tls
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/gateway.envoyproxy.io/backend_v1alpha1.json
+# sardior over mTLS (docs/sardior-backend-mtls-plan.md); certs from default/sardior-mtls.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: Backend
+metadata:
+  name: dnd-proxy-frontend
+spec:
+  endpoints:
+    - ip:
+        address: 192.168.5.70
+        port: 15173
+  tls:
+    sni: sardior.internal
+    caCertificateRefs:
+      - group: ""
+        kind: ConfigMap
+        name: sardior-server-ca
+    clientCertificateRef:
+      kind: Secret
+      name: envoy-sardior-client-tls

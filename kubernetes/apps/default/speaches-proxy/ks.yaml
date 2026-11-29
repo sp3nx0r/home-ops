@@ -5,6 +5,8 @@ kind: Kustomization
 metadata:
   name: speaches-proxy
 spec:
+  dependsOn:
+    - name: sardior-mtls
   interval: 1h
   path: ./kubernetes/apps/default/speaches-proxy/app
   postBuild:

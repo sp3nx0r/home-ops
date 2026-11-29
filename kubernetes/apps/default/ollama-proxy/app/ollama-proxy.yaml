@@ -1,31 +1,4 @@
 ---
-apiVersion: v1
-kind: Service
-metadata:
-  name: ollama-proxy
-spec:
-  ports:
-    - name: http
-      port: 11435
-      targetPort: 11435
----
-apiVersion: discovery.k8s.io/v1
-kind: EndpointSlice
-metadata:
-  name: ollama-proxy
-  labels:
-    kubernetes.io/service-name: ollama-proxy
-addressType: IPv4
-ports:
-  - name: http
-    port: 11435
-    protocol: TCP
-endpoints:
-  - addresses:
-      - 192.168.5.70
-    conditions:
-      ready: true
----
 # yaml-language-server: $schema=https://k8s-schemas.home-operations.com/gateway.networking.k8s.io/httproute_v1.json
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -46,5 +19,27 @@ spec:
               - name: Authorization
                 value: "Bearer ${SECRET_OLLAMA_API_KEY}"
       backendRefs:
-        - name: ollama-proxy
-          port: 11435
+        - group: gateway.envoyproxy.io
+          kind: Backend
+          name: ollama-proxy
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/gateway.envoyproxy.io/backend_v1alpha1.json
+# sardior over mTLS (docs/sardior-backend-mtls-plan.md); certs from default/sardior-mtls.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: Backend
+metadata:
+  name: ollama-proxy
+spec:
+  endpoints:
+    - ip:
+        address: 192.168.5.70
+        port: 11445
+  tls:
+    sni: sardior.internal
+    caCertificateRefs:
+      - group: ""
+        kind: ConfigMap
+        name: sardior-server-ca
+    clientCertificateRef:
+      kind: Secret
+      name: envoy-sardior-client-tls

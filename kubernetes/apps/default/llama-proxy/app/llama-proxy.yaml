@@ -1,32 +1,4 @@
 ---
-# sardior's llama-swap (coding models) behind envoy-internal TLS. No pods, so no CNP.
-apiVersion: v1
-kind: Service
-metadata:
-  name: llama-proxy
-spec:
-  ports:
-    - name: http
-      port: 11437
-      targetPort: 11437
----
-apiVersion: discovery.k8s.io/v1
-kind: EndpointSlice
-metadata:
-  name: llama-proxy
-  labels:
-    kubernetes.io/service-name: llama-proxy
-addressType: IPv4
-ports:
-  - name: http
-    port: 11437
-    protocol: TCP
-endpoints:
-  - addresses:
-      - 192.168.5.70
-    conditions:
-      ready: true
----
 # yaml-language-server: $schema=https://k8s-schemas.home-operations.com/gateway.networking.k8s.io/httproute_v1.json
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -43,8 +15,9 @@ spec:
   # (Bearer or x-api-key), which nginx and llama-swap on sardior check.
   rules:
     - backendRefs:
-        - name: llama-proxy
-          port: 11437
+        - group: gateway.envoyproxy.io
+          kind: Backend
+          name: llama-proxy
 ---
 # yaml-language-server: $schema=https://k8s-schemas.home-operations.com/gateway.envoyproxy.io/backendtrafficpolicy_v1alpha1.json
 # Replaces the gateway-wide policy for this route: no compression (it would
@@ -69,3 +42,24 @@ spec:
       connectionIdleTimeout: 60s
       requestTimeout: 0s
       streamIdleTimeout: 1800s
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/gateway.envoyproxy.io/backend_v1alpha1.json
+# sardior over mTLS (docs/sardior-backend-mtls-plan.md); certs from default/sardior-mtls.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: Backend
+metadata:
+  name: llama-proxy
+spec:
+  endpoints:
+    - ip:
+        address: 192.168.5.70
+        port: 11447
+  tls:
+    sni: sardior.internal
+    caCertificateRefs:
+      - group: ""
+        kind: ConfigMap
+        name: sardior-server-ca
+    clientCertificateRef:
+      kind: Secret
+      name: envoy-sardior-client-tls

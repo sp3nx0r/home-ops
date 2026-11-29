@@ -5,6 +5,8 @@ kind: Kustomization
 metadata:
   name: llama-proxy
 spec:
+  dependsOn:
+    - name: sardior-mtls
   interval: 1h
   path: ./kubernetes/apps/default/llama-proxy/app
   postBuild:
