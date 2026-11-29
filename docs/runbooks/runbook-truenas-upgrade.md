@@ -12,7 +12,20 @@ The cluster reacts differently to each:
 | --------------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | **iSCSI** (`storageClass: iscsi`) | ~51 PVCs — Prometheus, Grafana, Garage, Pocket ID, Loki, etc. | Pods get I/O errors; ext4 may remount **read-only** (`emergency_ro`) | Requires clean unmount + `e2fsck` via democratic-csi `checkFilesystem` |
 | **NFS** (`192.168.5.40`)          | Media stack, Kopia repo, app configs                          | Hard mounts **hang** (block I/O) until NAS returns                   | Usually self-heals; no filesystem repair needed                        |
-| **Encrypted datasets**            | All of the above                                              | Locked until passphrase entered                                      | Run `just ansible nas-unlock`                                          |
+| **Encrypted datasets**            | All of the above                                              | Locked until passphrase entered; NFS and iSCSI stay **stopped**      | Run `just ansible nas-unlock` (unlocks, then starts NFS and iSCSI)     |
+
+**Why iSCSI goes read-only:** the open-iscsi initiator on each node queues I/O
+for only 120 s (`replacement_timeout` default) after the target disappears, then
+fails it, and ext4 aborts its journal. A reboot plus unlock takes far longer.
+NFS mounts are `hard` and simply wait. Raising the iSCSI timeout so the cluster
+waits out the reboot (no drain needed) is blocked on Talos 1.15; see
+[nas-maintenance-iscsi-queueing.md](../nas-maintenance-iscsi-queueing.md).
+
+**NFS and iSCSI do not autostart on the NAS.** Their datasets are locked at
+boot, and a running service would expose missing shares/LUNs, which clients
+treat as hard errors rather than an outage to wait out. `just ansible nas-unlock`
+starts both after the unlock. Use it rather than the TrueNAS UI unlock, or rerun
+it afterwards: with nothing locked it only makes sure both services are running.
 
 **Do not cordon or drain Talos nodes.** The iSCSI initiator on each node retries
 sessions automatically. Only scale down **workloads** that hold iSCSI PVCs.
@@ -24,6 +37,7 @@ sessions automatically. Only scale down **workloads** that hold iSCSI PVCs.
 | May 2026 | CVE patch to 25.10.3.1 (reboot, no preemptive drain) | Cluster self-healed after `just ansible nas-unlock`; brief alert storm                                                                                       |
 | May 2026 | NAS reboot without preemptive drain                  | iSCSI ext4 volumes went read-only; mass pod restart + `e2fsck` recovery needed; led to `just ansible iscsi-restart`                                          |
 | Aug 2026 | Planned upgrade with preemptive drain                | `just ansible iscsi-restore` brought 27 workloads back; a few pods failed on first mount timing — pod restart was enough; **Volsync restore was not needed** |
+| Nov 2026 | Root-caused the read-only failures                   | iSCSI 120 s `replacement_timeout`, plus NFS/iSCSI autostarting before unlock. Autostart disabled; the timeout fix waits on Talos 1.15                        |
 
 **Recommendation:** Always **preemptively drain** iSCSI workloads before a
 TrueNAS reboot. This cleanly unstages volumes before targets disappear and
@@ -118,14 +132,15 @@ done
 
 ### Phase 3 — Unlock encrypted datasets
 
-All four encrypted top-level datasets lock on reboot.
+All four encrypted top-level datasets lock on reboot, and NFS and iSCSI stay
+stopped until they are unlocked.
 
 ```bash
 just ansible nas-unlock
 ```
 
 This unlocks `tank/backups`, `tank/homelab`, `tank/media`, and `tank/scratch`,
-then restarts NFS and iSCSI services.
+then starts NFS and iSCSI (or restarts them if something already started them).
 
 Verify:
 

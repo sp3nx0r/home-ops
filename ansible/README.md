@@ -5,10 +5,10 @@ the Kubernetes cluster.
 
 ## Playbooks
 
-| Playbook | Target | Description |
-|----------|--------|-------------|
-| `truenas-configure.yml` | HL8 NAS (TrueNAS SCALE 25.10) | Full NAS config via [arensb.truenas](https://github.com/arensb/ansible-truenas) + `midclt` |
-| `backblaze-configure.yml` | Backblaze B2 (S3 API) | Bucket versioning + lifecycle rules for offsite backups |
+| Playbook                  | Target                        | Description                                                                                |
+| ------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------ |
+| `truenas-configure.yml`   | HL8 NAS (TrueNAS SCALE 25.10) | Full NAS config via [arensb.truenas](https://github.com/arensb/ansible-truenas) + `midclt` |
+| `backblaze-configure.yml` | Backblaze B2 (S3 API)         | Bucket versioning + lifecycle rules for offsite backups                                    |
 
 ---
 
@@ -20,14 +20,14 @@ retired and is not used by new Cloud Sync tasks.
 
 ### What it configures
 
-| Bucket | Noncurrent version expiration | Purpose |
-|--------|-------------------------------|---------|
-| `sp3nx0r-backups-workstation` | 3 days | Workstation mirrors and Git bundles |
-| `sp3nx0r-backups-archive` | 90 days | Low-churn archive data |
-| `sp3nx0r-backups-truenas-config` | 90 days | TrueNAS config database and secret seed |
-| `sp3nx0r-homelab` | 30 days | Kubernetes NFS exports |
-| `sp3nx0r-homelab-kopia` | 1 day | Kopia repository; Kopia owns retention |
-| `sp3nx0r-media` | 1 day | Media library |
+| Bucket                           | Noncurrent version expiration | Purpose                                 |
+| -------------------------------- | ----------------------------- | --------------------------------------- |
+| `sp3nx0r-backups-workstation`    | 3 days                        | Workstation mirrors and Git bundles     |
+| `sp3nx0r-backups-archive`        | 90 days                       | Low-churn archive data                  |
+| `sp3nx0r-backups-truenas-config` | 90 days                       | TrueNAS config database and secret seed |
+| `sp3nx0r-homelab`                | 30 days                       | Kubernetes NFS exports                  |
+| `sp3nx0r-homelab-kopia`          | 1 day                         | Kopia repository; Kopia owns retention  |
+| `sp3nx0r-media`                  | 1 day                         | Media library                           |
 
 Versioning is enabled on every bucket so lifecycle rules can expire noncurrent
 versions. Incomplete multipart uploads are aborted after 7 days.
@@ -37,19 +37,20 @@ versions. Incomplete multipart uploads are aborted after 7 days.
 B2 application key credentials are stored in
 `inventory/group_vars/backblaze/secrets.sops.yml`:
 
-| Variable | Purpose |
-|----------|---------|
-| `b2_access_key_id` | B2 application key ID |
+| Variable               | Purpose                   |
+| ---------------------- | ------------------------- |
+| `b2_access_key_id`     | B2 application key ID     |
 | `b2_secret_access_key` | B2 application key secret |
 
 Generate a B2 application key that can manage all backup buckets:
+
 1. Log into Backblaze → App Keys → Add a New Application Key
 2. Leave bucket restriction unset, or create separate keys per bucket if you also split the Ansible inventory
 3. Allow: `listBuckets`, `readBuckets`, `writeBuckets`, `listFiles`, `readFiles`, `writeFiles`
 4. Decrypt and update the secrets file:
-   ```bash
-   sops ansible/inventory/group_vars/backblaze/secrets.sops.yml
-   ```
+    ```bash
+    sops ansible/inventory/group_vars/backblaze/secrets.sops.yml
+    ```
 
 ### Usage
 
@@ -102,44 +103,44 @@ and direct `midclt` API calls for features the collection doesn't cover.
 
 ## What Ansible manages
 
-| Tag | What it configures |
-|-----|--------------------|
-| `system` | Hostname, domain, timezone (`America/Chicago`), console messages, usage collection, console password |
-| `ntp` | Cloudflare NTP servers (`162.159.200.1`, `162.159.200.123`) |
-| `sysctl` | Security hardening (rp_filter, ICMP, syncookies) + 10GbE/NFS performance (BBR, socket buffers, sunrpc slots) |
-| `users` | Admin and service accounts — SSH keys, sudo, group membership for RBAC |
-| `services` | NFS, SSH |
-| `datasets` | ZFS dataset creation + properties (compression, recordsize, atime, sync) |
-| `nfs` | NFS exports for Kubernetes PVs, media, and backups |
-| `snapshots` | Periodic ZFS snapshot tasks |
-| `smart` | SMART test schedules (via cron — TrueNAS 25.10 removed the `smart.test` API) |
-| `scrub` | Pool scrub task |
-| `ups` | CyberPower CP1500PFCLCD as NUT master (port 3493 for Talos clients) |
+| Tag         | What it configures                                                                                                                  |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `system`    | Hostname, domain, timezone (`America/Chicago`), console messages, usage collection, console password                                |
+| `ntp`       | Cloudflare NTP servers (`162.159.200.1`, `162.159.200.123`)                                                                         |
+| `sysctl`    | Security hardening (rp_filter, ICMP, syncookies) + 10GbE/NFS performance (BBR, socket buffers, sunrpc slots)                        |
+| `users`     | Admin and service accounts — SSH keys, sudo, group membership for RBAC                                                              |
+| `services`  | NFS, SSH, iSCSI. NFS and iSCSI run but don't autostart: their datasets are locked at boot, so `just ansible nas-unlock` starts them |
+| `datasets`  | ZFS dataset creation + properties (compression, recordsize, atime, sync)                                                            |
+| `nfs`       | NFS exports for Kubernetes PVs, media, and backups                                                                                  |
+| `snapshots` | Periodic ZFS snapshot tasks                                                                                                         |
+| `smart`     | SMART test schedules (via cron — TrueNAS 25.10 removed the `smart.test` API)                                                        |
+| `scrub`     | Pool scrub task                                                                                                                     |
+| `ups`       | CyberPower CP1500PFCLCD as NUT master (port 3493 for Talos clients)                                                                 |
 
 ## What requires manual setup (one-time)
 
 1. **Install TrueNAS SCALE** on the HL8
 2. **Create pool** — Storage → Create Pool
-   - Phase 1: `tank`, RAIDZ1, all 5×4TB disks
-   - Phase 2: `tank`, 2× RAIDZ2 vdevs, 4 disks each
+    - Phase 1: `tank`, RAIDZ1, all 5×4TB disks
+    - Phase 2: `tank`, 2× RAIDZ2 vdevs, 4 disks each
 3. **Enable SSH** — System → Services → SSH → enable + start
 4. **Create `truenas_admin` user** in UI with:
-   - Your SSH public key
-   - Passwordless sudo (`ALL`) — set via Credentials → Users → truenas_admin → Allowed sudo commands with no password → `ALL`
-   - Ansible manages this user afterward
+    - Your SSH public key
+    - Passwordless sudo (`ALL`) — set via Credentials → Users → truenas_admin → Allowed sudo commands with no password → `ALL`
+    - Ansible manages this user afterward
 5. **Plug UPS USB cable** — CyberPower CP1500PFCLCD USB into the HL8
 6. **Create Prometheus API key** — After Ansible adds the `prometheus` user to
    the `truenas_readonly_administrators` group, create the key via SSH:
-   ```bash
-   ssh truenas_admin@192.168.5.40 \
-     "sudo midclt call api_key.create '{\"name\": \"prometheus-exporter\", \"username\": \"prometheus\"}'"
-   ```
-   Save the returned `key` value into the SOPS-encrypted Kubernetes
-   secret at `kubernetes/apps/o11y/truenas-exporter/app/secret.sops.yaml`.
+    ```bash
+    ssh truenas_admin@192.168.5.40 \
+      "sudo midclt call api_key.create '{\"name\": \"prometheus-exporter\", \"username\": \"prometheus\"}'"
+    ```
+    Save the returned `key` value into the SOPS-encrypted Kubernetes
+    secret at `kubernetes/apps/o11y/truenas-exporter/app/secret.sops.yaml`.
 7. **Enable 2FA for the web UI** — Per-user TOTP setup, then global enforcement:
-   - Credentials → Users → `truenas_admin` → Edit → Two Factor Authentication → enable, scan QR code, confirm
-   - Credentials → 2FA → Enable Two Factor Authentication
-   - Leave SSH 2FA disabled (SSH uses key-based auth)
+    - Credentials → Users → `truenas_admin` → Edit → Two Factor Authentication → enable, scan QR code, confirm
+    - Credentials → 2FA → Enable Two Factor Authentication
+    - Leave SSH 2FA disabled (SSH uses key-based auth)
 
 ## TODO
 
@@ -176,12 +177,12 @@ ssh-keygen -t ed25519 -f ~/.ssh/truenas_ed25519 -C "ansible@truenas"
 Sensitive values are stored in `inventory/host_vars/hl8/secrets.sops.yml`,
 encrypted with age via SOPS. The file contains:
 
-| Variable | Purpose |
-|----------|---------|
-| `vault_truenas_admin_email` | Admin user email |
-| `vault_truenas_domain` | Domain name |
-| `vault_truenas_admin_password` | Admin user password |
-| `vault_truenas_ups_monpwd` | NUT monitor password (for Talos clients) |
+| Variable                       | Purpose                                  |
+| ------------------------------ | ---------------------------------------- |
+| `vault_truenas_admin_email`    | Admin user email                         |
+| `vault_truenas_domain`         | Domain name                              |
+| `vault_truenas_admin_password` | Admin user password                      |
+| `vault_truenas_ups_monpwd`     | NUT monitor password (for Talos clients) |
 
 Decryption requires the age key at the repo root (`age.key`) or
 `~/.config/sops/age/keys.txt`. The SOPS config (`.sops.yaml`) uses
@@ -236,13 +237,13 @@ When replacing the temporary drives with permanent ones:
 2. Destroy pool in TrueNAS UI, swap drives
 3. Create new pool: `tank`, 2× RAIDZ2 vdevs (4 disks each)
 4. Update `ansible/inventory/host_vars/hl8/vars.yml`:
-   ```yaml
-   truenas_phase: phase2
-   ```
+    ```yaml
+    truenas_phase: phase2
+    ```
 5. Re-run the playbook:
-   ```bash
-   task ansible:configure
-   ```
+    ```bash
+    task ansible:configure
+    ```
 
 This creates the additional Phase 2 datasets (ceph backups, client backups,
 VM images) on top of the common set.

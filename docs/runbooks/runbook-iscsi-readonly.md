@@ -5,7 +5,9 @@
 **ISCSIVolumeReadOnly** — an ext4 filesystem on a Democratic-CSI iSCSI volume has device errors, indicating the filesystem was remounted read-only (`emergency_ro`) or encountered I/O failures.
 
 For planned TrueNAS upgrades, use [runbook-truenas-upgrade.md](runbook-truenas-upgrade.md)
-to preemptively drain iSCSI workloads and avoid this failure mode.
+to preemptively drain iSCSI workloads and avoid this failure mode. The root cause
+is the initiator's 120 s `replacement_timeout`; the fix is tracked in
+[nas-maintenance-iscsi-queueing.md](../nas-maintenance-iscsi-queueing.md).
 
 ## When this fires
 
