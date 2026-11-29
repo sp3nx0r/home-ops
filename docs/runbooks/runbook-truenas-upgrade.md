@@ -168,10 +168,12 @@ just ansible iscsi-restore
 It first checks over SSH that no datasets are locked and that NFS and iSCSI are
 `RUNNING`, and stops (pointing at `just ansible nas-unlock`) if not. It then
 reads replica counts from `~/.cache/home-ops/iscsi-maintenance-state.json`
-(written by `just ansible iscsi-drain`), scales each deployment/statefulset back
-up, restores the Volsync controller, waits for rollouts, and resumes only the
-Flux objects the drain suspended. It does **not**
-restore PVC data from Kopia — it only brings workloads back online.
+(written by `just ansible iscsi-drain`) and scales Garage up first, waiting up to
+5 min for its admin `/health` to report operational, since Thanos, Loki and
+Pocket ID crash-loop without S3. It then scales every other deployment/statefulset
+back up, restores the Volsync controller, waits for rollouts, and resumes only
+the Flux objects the drain suspended. It does **not** restore PVC data from
+Kopia — it only brings workloads back online.
 
 | Task                         | When to use                                                      |
 | ---------------------------- | ---------------------------------------------------------------- |
@@ -200,15 +202,14 @@ kubectl -n storage get pods -l app.kubernetes.io/name=garage
 kubectl -n security get pods -l app.kubernetes.io/name=pocket-id
 
 # Confirm no stale alerts (may take a few minutes to clear)
-kubectl -n o11y exec alertmanager-kube-prometheus-stack-0 -c alertmanager -- \
-  wget -qO- http://localhost:9093/api/v2/alerts 2>/dev/null \
+kubectl get --raw '/api/v1/namespaces/o11y/services/kube-prometheus-stack-alertmanager:9093/proxy/api/v2/alerts?active=true' \
   | python3 -c "import sys,json; print(len(json.load(sys.stdin)), 'active alerts')"
 ```
 
 ### Troubleshooting after restore
 
-Most post-upgrade issues are **startup timing**, not data loss. If individual pods fail on first boot (e.g. app errors while iSCSI mounts were
-still settling, or a dependency like Garage wasn't ready yet):
+Most post-upgrade issues are **startup timing**, not data loss. If individual
+pods fail on first boot (e.g. app errors while iSCSI mounts were still settling):
 
 ```bash
 # Restart a single stuck pod
@@ -218,8 +219,9 @@ kubectl delete pod -n <namespace> <pod-name>
 just ansible iscsi-restore
 ```
 
-Apps that depend on other services (Loki/Pocket ID → Garage S3) may need a pod
-delete after their dependency is healthy — not a Volsync restore.
+If restore warns that Garage never became healthy, its dependents (Thanos, Loki,
+Pocket ID) may crash-loop until it is; delete their pods once Garage is up —
+not a Volsync restore.
 
 For ext4 read-only mounts or persistent I/O errors, see
 [runbook-iscsi-readonly.md](runbook-iscsi-readonly.md). For confirmed PVC data

@@ -63,6 +63,13 @@
     state_file: "{{ lookup('env', 'HOME') }}/.cache/home-ops/iscsi-maintenance-state.json"
     volsync_controller_namespace: volsync-system
     volsync_controller_deployment: volsync
+    # Restored and health-checked before everything else: Garage is the S3 backend
+    # for Thanos, Loki and Pocket ID, which crash-loop if they start first.
+    restore_first:
+      - namespace: storage
+        kind: statefulset
+        name: garage
+        health_path: /api/v1/namespaces/storage/services/garage:3903/proxy/health
     operator_workloads:
       - namespace: o11y
         api_version: monitoring.coreos.com/v1
@@ -534,6 +541,58 @@
           loop_control:
             label: "{{ item.namespace }}/{{ item.kind }}/{{ item.name }}"
 
+        - name: Build restore-first entries
+          vars:
+            _key: "{{ item.namespace }}/{{ item.kind }}/{{ item.name }}"
+            _replicas: >-
+              {{ _iscsi_restart.workloads
+                 | selectattr('namespace', 'equalto', item.namespace)
+                 | selectattr('kind', 'equalto', item.kind)
+                 | selectattr('name', 'equalto', item.name)
+                 | map(attribute='replicas') | list }}
+          ansible.builtin.set_fact:
+            _restore_first_items: "{{ _restore_first_items | default([]) + [item | combine({'replicas': _replicas | first})] }}"
+            _restore_first_keys: "{{ _restore_first_keys | default([]) + [_key] }}"
+          loop: "{{ restore_first }}"
+          loop_control:
+            label: "{{ item.namespace }}/{{ item.kind }}/{{ item.name }}"
+          when: _replicas | length > 0
+
+        - name: Scale up restore-first workloads
+          ansible.builtin.command:
+            cmd: >-
+              kubectl scale {{ item.kind }}/{{ item.name }}
+              -n {{ item.namespace }}
+              --replicas={{ item.replicas }}
+          loop: "{{ _restore_first_items | default([]) }}"
+          loop_control:
+            label: "{{ item.namespace }}/{{ item.kind }}/{{ item.name }}"
+          changed_when: true
+
+        # Garage has no readiness probe, so rollout status would pass before S3 serves.
+        - name: Wait for restore-first workloads to report healthy
+          ansible.builtin.command:
+            cmd: kubectl get --raw {{ item.health_path }}
+          loop: "{{ _restore_first_items | default([]) }}"
+          loop_control:
+            label: "{{ item.namespace }}/{{ item.kind }}/{{ item.name }}"
+          register: _first_health
+          until: _first_health.rc == 0
+          retries: 30
+          delay: 10
+          changed_when: false
+          failed_when: false
+
+        - name: Report restore-first workloads that never became healthy
+          ansible.builtin.debug:
+            msg: >-
+              WARNING: {{ item.item.namespace }}/{{ item.item.name }} not healthy after 5 min;
+              restoring the rest anyway, so its dependents may need a pod restart.
+          loop: "{{ _first_health.results | default([]) }}"
+          loop_control:
+            label: "{{ item.item.namespace }}/{{ item.item.kind }}/{{ item.item.name }}"
+          when: item.rc | default(1) != 0
+
         - name: Restore operator-managed workloads
           ansible.builtin.command:
             cmd: >-
@@ -557,13 +616,15 @@
           loop_control:
             label: "{{ item.namespace }}/{{ item.kind }}/{{ item.name }}"
           changed_when: true
-          when: >-
-            _operator_workloads | length == 0
-            or not (
-              item.namespace == _operator_workloads[0].namespace
-              and item.kind | lower == 'statefulset'
-              and item.name == (_operator_workloads[0].statefulset_name | default(''))
-            )
+          when:
+            - (item.namespace ~ '/' ~ item.kind ~ '/' ~ item.name) not in (_restore_first_keys | default([]))
+            - >-
+              _operator_workloads | length == 0
+              or not (
+                item.namespace == _operator_workloads[0].namespace
+                and item.kind | lower == 'statefulset'
+                and item.name == (_operator_workloads[0].statefulset_name | default(''))
+              )
 
         - name: Wait for affected workloads to roll out
           ansible.builtin.command:
