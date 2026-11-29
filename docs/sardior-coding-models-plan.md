@@ -1,0 +1,198 @@
+# Coding Models on sardior (llama-swap + llama.cpp)
+
+> Host: sardior (MS-S1 MAX, Ryzen AI MAX+ 395 / Radeon 8060S, 128 GB unified, ~96 GiB GTT)
+> Status: in progress. Ansible and monitoring are in this branch; rollout and validation are pending.
+> Related: [completed/ollama.md](./completed/ollama.md), [completed/ms-s1-provisioning-plan.md](./completed/ms-s1-provisioning-plan.md)
+
+## Goal
+
+Hand simpler coding and engineering work to local models so it doesn't spend Anthropic tokens. Claude keeps the planning and the hard reasoning. sardior handles:
+
+- **Explore / search / summarize**: reads a lot of input, so prompt-processing (pp) speed matters most.
+- **Small scoped edits**: boilerplate, YAML and manifest tweaks, fixes from a precise spec.
+- **Commit and PR text, docs**: short, single-shot jobs.
+- **Tests and first-pass review**: test-and-fix loops, plus a pre-review before Claude reviews.
+
+Expected load: 3–6 parallel agent sessions, driven from T3 Code.
+
+## Starting point (2026-11-29)
+
+| Ollama model on disk                    | Notes                                                                                    |
+| --------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `qwen3-coder-next:latest` (80B-A3B, Q4) | 51 GB, text only, weak agent results in community tests; leaves little room for KV cache |
+| `qwen3.8:latest` (27B dense, Q4)        | Best quality available, but ~20 tok/s generation and ~290 tok/s pp under Ollama          |
+| `HammerAI/mn-mag-mell-r1:latest`        | DND game chat model (prototype); was missing from `vars.yml`                             |
+| `nomic-embed-text:latest`               | DND game RAG embeddings; was missing from `vars.yml`                                     |
+
+- `vars.yml` listed tags that weren't on the host (`qwen3-coder-next:30b`, `qwen3.8:28b`, `huihui_ai/Qwen3.8-abliterated`).
+- The nginx and Ollama logs showed no inference requests in 14 days; all traffic was health and metrics polling.
+- Ollama ran with `NUM_PARALLEL=8`, `CONTEXT_LENGTH=131072` and `KEEP_ALIVE=-1`. That reserves a large KV cache for any model it loads.
+
+## Decisions
+
+### Run two engines side by side
+
+- **Ollama stays** for clients that use its native API: the DND game (`ollama_client.py`), Open WebUI (`OLLAMA_BASE_URL`) and SillyTavern. It now unloads models when idle (`keep_alive: 30m`) and uses `NUM_PARALLEL=2`, 32K context and a q8_0 KV cache, so it doesn't hold GPU memory the coding models need.
+- **llama-swap + llama.cpp** serves the coding models. On Strix Halo, llama.cpp is faster than Ollama on the same weights, gives control over slots, context and KV quantization, and exposes both an OpenAI-compatible `/v1` and an Anthropic `/v1/messages` API.
+
+### Use the prebuilt Vulkan backend
+
+- We use llama.cpp's `ubuntu-vulkan-x64` release on Mesa RADV, which is already installed for whisper.cpp.
+- Community benchmarks show ROCm about 6–20% faster at prompt processing and Vulkan faster at generation. One report found tool calls failing on a newer HIP build when requests overlapped.
+- The prebuilt ROCm build targets ROCm 10, while the host has 7.1. Revisit ROCm only after measuring both backends on this box (see Follow-ups).
+
+### Two models, both kept resident
+
+| ID (what clients request) | GGUF                                                                | Role                                            | Slots × context | Sampling defaults              |
+| ------------------------- | ------------------------------------------------------------------- | ----------------------------------------------- | --------------- | ------------------------------ |
+| `qwen3.6-35b-a3b`         | `unsloth/Qwen3.6-35B-A3B-MTP-GGUF` UD-Q4_K_XL (22.9 GB)             | Parallel workhorse: explore, edits, commit text | 6 × 128K        | temp 0.6, top_p 0.95, top_k 20 |
+| `qwen3.8-27b`             | `unsloth/Qwen3.8-27B-GGUF` UD-Q4_K_XL (17.7 GB) + MTP head (1.4 GB) | Quality lane: tests, first-pass review          | 2 × 128K        | temp 1.0, top_p 0.95, top_k 20 |
+
+Why these two:
+
+- **The 3B-active MoE is the only option that scales to 6 sessions.** Community numbers on this chip: about 1,000 tok/s pp at 32K depth, 60–80 tok/s generation per session, about 100 with MTP, and about 130–160 tok/s in total across 4–8 sessions. Total throughput drops sharply going from 8 to 9 sessions on recent builds, so we cap at 6.
+- **The dense 27B is the strongest local coder, but too slow to fan out.** It's vendor-reported at 80.6% SWE-bench Verified and passed tool-call checks, but it generates only about 20–23 tok/s, so it gets two slots.
+- **No official Qwen3.8 35B-A3B exists yet**, only community distills. Swap one in for Qwen3.6 if Qwen releases it.
+
+What we ruled out:
+
+- **Qwen3.8 Flash-Next** has the best local agent scores, but it fills 84–94 GB and runs one session at about 30 tok/s. Its license is also not Apache.
+- **gpt-oss-120b** has weak tool calling in agent tests.
+- **DeepSeek V4 Flash and MiniMax M2.7** only fit at 2-bit quantization, or not at all.
+- **Qwen3-Coder-Next** is the current model; see Starting point.
+
+### Memory budget (estimates; confirm from llama-server load logs)
+
+| Item                                                           | GB                     |
+| -------------------------------------------------------------- | ---------------------- |
+| Qwen3.6-35B-A3B weights                                        | 22.9                   |
+| Qwen3.6 KV, q8_0, 786K tokens (hybrid attention, ~10 KB/token) | ~8                     |
+| Qwen3.8-27B weights + MTP head                                 | 19.0                   |
+| Qwen3.8 KV, q8_0, 262K tokens (~32 KB/token)                   | ~8.5                   |
+| Compute buffers (ubatch 1024, two servers)                     | ~4                     |
+| **Coding total (always resident)**                             | **~62**                |
+| Ollama mag-mell when loaded (7.5 + KV at 2 × 32K, q8_0)        | ~11                    |
+| whisper.cpp large-v3-turbo (Vulkan)                            | ~2                     |
+| **Peak**                                                       | **~75** of ~89 GiB GTT |
+
+If load logs show KV usage well above these estimates, reduce `--ctx-size` before reducing `--parallel`.
+
+## Architecture
+
+```
+Workstation (T3 Code → OpenCode / Claude Code)
+    │  Bearer token or x-api-key
+    ▼
+sardior 192.168.5.70
+├── nginx :11437 ──→ llama-swap 127.0.0.1:8090 ──┬→ llama-server qwen3.6-35b-a3b (6 slots, MTP)
+│                                                 └→ llama-server qwen3.8-27b   (2 slots, MTP)
+├── nginx :8002  ──→ /metrics, /upstream/<model>/metrics (no auth, like the other exporters)
+├── nginx :11435 ──→ ollama 127.0.0.1:11434 (mag-mell, nomic-embed-text; unloads after 30m)
+└── nginx :11436 ──→ whisper.cpp
+```
+
+- The API key is the existing `vault_ollama_api_key`. nginx accepts it as `Authorization: Bearer` (OpenAI clients) or `x-api-key` (Anthropic clients).
+- Prometheus scrapes job `sardior-llama` on `:8002`: llama-swap's system and GPU metrics plus each `llama-server`'s `--metrics` (including MTP acceptance counters). Alert `LlamaModelDown` fires after 5 minutes of `up == 0`.
+- Renovate tracks `llama_cpp_version` by build number (`bNNNNN`, with a 3-day minimum age) and `llama_swap_version`. GGUFs are pinned by repo revision and sha256, and get updated by hand.
+
+## Rollout
+
+1. [ ] Merge the PR so Flux picks up the scrape job, CNP and alert. The ansible change is applied by hand.
+2. [ ] `just ansible ms-s1 --tags llama,nginx`. This downloads about 43 GB of GGUFs (verified by sha256), installs llama.cpp `b12845` and llama-swap `v277`, then starts and preloads both models. The play fails if either model isn't healthy within 10 minutes.
+3. [ ] `just ansible ms-s1 --tags ollama,models` to apply the Ollama memory settings and pull the two tracked models.
+4. [ ] Check the load logs: `journalctl -u llama-swap -b | rg -i 'kv|compute buffer|mtp|draft|error'`. Confirm full GPU offload, KV sizes, and that MTP loaded on both models.
+5. [ ] Run the validation below.
+6. [ ] Once validated, remove the replaced Ollama models: `ollama rm qwen3-coder-next:latest qwen3.8:latest`. That frees 68 GB of disk; neither model is in the pull list any more.
+7. [ ] Move this doc to `docs/completed/` and update `docs/completed/ollama.md` to cover the split.
+
+## Validation
+
+Run from the workstation, with `KEY` set to the API key.
+
+```sh
+# Both models listed
+curl -s -H "Authorization: Bearer $KEY" http://192.168.5.70:11437/v1/models | jq -r '.data[].id'
+
+# Tool call (OpenAI): expect finish_reason "tool_calls" with valid JSON arguments
+curl -s -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+  http://192.168.5.70:11437/v1/chat/completions -d '{
+  "model": "qwen3.6-35b-a3b",
+  "messages": [{"role": "user", "content": "List files in /tmp using the tool."}],
+  "tools": [{"type": "function", "function": {"name": "ls", "description": "List a directory",
+    "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}}}]
+}' | jq '.choices[0] | {finish_reason, tool_calls: .message.tool_calls}'
+
+# Same through the Anthropic Messages API
+curl -s -H "x-api-key: $KEY" -H 'anthropic-version: 2023-06-01' -H 'Content-Type: application/json' \
+  http://192.168.5.70:11437/v1/messages -d '{
+  "model": "qwen3.8-27b", "max_tokens": 1024,
+  "messages": [{"role": "user", "content": "List files in /tmp using the tool."}],
+  "tools": [{"name": "ls", "description": "List a directory",
+    "input_schema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}}]
+}' | jq '{stop_reason, content}'
+```
+
+- [ ] **Tool calls under concurrency.** Fire the OpenAI tool-call request 6× in parallel at `qwen3.6-35b-a3b` (and 2× at `qwen3.8-27b`), 20 rounds. Every response must be a well-formed tool call. One community report saw a newer HIP build fail on overlapping requests. If ours fails, roll `llama_cpp_version` back.
+- [ ] **Throughput.** Run `llama-bench` on sardior: `LD_LIBRARY_PATH=/opt/llama/current /opt/llama/current/llama-bench -m <gguf> -fa 1 -ub 1024 -p 512,8192,32768 -n 128`. Expect roughly pp512 ≥ 1,000 and tg128 ≥ 55 for Qwen3.6, and pp512 ≥ 250 and tg128 ≥ 12 for Qwen3.8 without MTP. Record the results here.
+- [ ] **MTP is helping.** Check that `llamacpp:spec_decode_num_accepted_tokens_total / llamacpp:spec_decode_num_draft_tokens_total` is above 0.5. Below that, drop `--spec-type` for that model.
+- [ ] **No CPU spill.** The load log shows all layers offloaded, and node-exporter shows no swap growth with both models and mag-mell loaded at once.
+
+## Client setup (T3 Code)
+
+T3 Code runs the coding CLIs (Claude Code, Codex, OpenCode) and doesn't supply models itself. Use Claude Code threads for the heavy work and OpenCode threads pointed at sardior for offloaded work, choosing per thread.
+
+`~/.config/opencode/opencode.json`:
+
+```json
+{
+    "$schema": "https://opencode.ai/config.json",
+    "provider": {
+        "sardior": {
+            "npm": "@ai-sdk/openai-compatible",
+            "name": "sardior (llama-swap)",
+            "options": {
+                "baseURL": "http://192.168.5.70:11437/v1",
+                "apiKey": "{env:SARDIOR_API_KEY}"
+            },
+            "models": {
+                "qwen3.6-35b-a3b": {
+                    "name": "Qwen3.6 35B-A3B (worker)",
+                    "limit": { "context": 131072, "output": 16384 }
+                },
+                "qwen3.8-27b": {
+                    "name": "Qwen3.8 27B (quality)",
+                    "limit": { "context": 131072, "output": 32768 }
+                }
+            }
+        }
+    }
+}
+```
+
+Usage guidance:
+
+- Give local models narrow, well-specified jobs, for example "summarize how X is wired in these 5 files" or "write tests for function Y", not "understand this repo".
+- In one community test, no local model finished a broad architecture review at 32K–64K context within the time limit. 74–81% of their output went to summarizing history.
+- Keep sessions under about 64K tokens where possible. Prompt processing falls by roughly 30% between 4K and 64K depth.
+
+## Rollback
+
+- Stop the coding stack: `sudo systemctl disable --now llama-swap`. This frees all its GPU memory; Ollama is unaffected.
+- To go back to the previous Ollama setup, revert the `ollama_*` vars and run `just ansible ms-s1 --tags ollama,models`.
+
+## Follow-ups
+
+- **ROCm vs Vulkan.** Build llama.cpp against the host's ROCm (or wait for a prebuilt ROCm 7 build) and compare pp, tg and tool-call stability with the numbers recorded above.
+- **Open WebUI.** Add sardior's llama-swap as an OpenAI connection so the coding models are available there too. That needs an HTTPRoute or Service similar to `ollama-proxy` and a CNP egress rule for `:11437`.
+- **Claude Code routing (phase 2).** Route Claude Code subagents (Explore and similar) to `/v1/messages` through claude-code-router or LiteLLM, once the endpoint has proven stable with OpenCode.
+- **Model refresh.** Re-check for a Qwen3.8 35B-A3B release or a newer agent-tuned MoE. The GGUF pins don't update automatically.
+
+## Sources
+
+- [strix-halo-guide: current models](https://github.com/hogeheer499-commits/strix-halo-guide/blob/main/CURRENT_MODELS.md) and [benchmarks](https://github.com/hogeheer499-commits/strix-halo-guide/blob/main/BENCHMARKS.md) (reviewed 2026-11)
+- [Strix Halo 128 benchmarks (MS-S1 MAX)](https://strix-halo-128-benchmarks.github.io/) (v1.33, 2026-11-24)
+- [strix-halo-local-agents](https://github.com/Shoresh613/strix-halo-local-agents) (agent session scores, MTP tuning)
+- [Level1Techs: local agents on Strix Halo](https://forum.level1techs.com/t/running-local-agents-on-strix-halo-what-worked-what-broke-and-why-i-went-hybrid/253398)
+- [llama.cpp Vulkan vs ROCm on Strix Halo](https://www.soothill.io/blog/2026/08/03/llamacpp-vulkan-vs-rocm-strix-halo/)
+- [Ternary Bonsai 2.5 27B (Qwen3.8 27B SWE-bench comparison)](https://kingy.ai/blog/ternary-bonsai-2-5-27b/)
+- [T3 Code deep dive](https://flaviocopes.com/t3-code), [OpenCode providers](https://opencode.ai/docs/en/providers/)
