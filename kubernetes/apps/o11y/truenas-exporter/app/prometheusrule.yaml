@@ -1,0 +1,66 @@
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/monitoring.coreos.com/prometheusrule_v1.json
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: truenas-exporter
+spec:
+  groups:
+    - name: truenas-memory.rules
+      # Aggregate by job: pod/instance labels change on every exporter restart and would reset `for:` timers.
+      rules:
+        # Used memory minus ZFS ARC: memory held by processes. middlewared leaks here, squeezing ARC.
+        - record: truenas:memory_non_arc_used:ratio
+          expr: |-
+            (
+              max by (job) (truenas_memory_physical_used_bytes)
+              - max by (job) (truenas_zfs_arc_size_bytes)
+            )
+            / max by (job) (truenas_memory_physical_total_bytes)
+
+        - alert: TrueNASNonArcMemoryHigh
+          expr: |-
+            truenas:memory_non_arc_used:ratio > 0.5
+          for: 30m
+          annotations:
+            summary: >-
+              TrueNAS non-ARC memory use is {{ $value | humanizePercentage }}
+            description: >-
+              Memory used outside the ZFS ARC is above 50% of RAM (baseline is
+              about 10%). The usual cause is a middlewared leak; check
+              `ps -o pid,rss,cmd -C middlewared` on the NAS and restart it with
+              `sudo systemctl restart middlewared` (NFS/iSCSI are unaffected).
+          labels:
+            severity: warning
+
+        - alert: TrueNASNonArcMemoryCritical
+          expr: |-
+            truenas:memory_non_arc_used:ratio > 0.7
+          for: 15m
+          annotations:
+            summary: >-
+              TrueNAS non-ARC memory use is {{ $value | humanizePercentage }}
+            description: >-
+              Memory used outside the ZFS ARC is above 70% of RAM. At this level
+              the middleware API times out and democratic-csi provisioning fails,
+              stalling Volsync backups. Restart middlewared on the NAS:
+              `sudo systemctl restart middlewared`.
+          labels:
+            severity: critical
+
+        - alert: TrueNASNonArcMemoryGrowing
+          expr: |-
+            predict_linear(truenas:memory_non_arc_used:ratio[24h], 7 * 24 * 3600) > 0.85
+            and
+            truenas:memory_non_arc_used:ratio > 0.3
+          for: 2h
+          annotations:
+            summary: >-
+              TrueNAS non-ARC memory is on track to exhaust RAM within 7 days
+            description: >-
+              Memory used outside the ZFS ARC has grown steadily over the last
+              24 hours and is projected to exceed 85% of RAM within 7 days.
+              Likely a middlewared leak; restart it at a convenient time with
+              `sudo systemctl restart middlewared`.
+          labels:
+            severity: warning
