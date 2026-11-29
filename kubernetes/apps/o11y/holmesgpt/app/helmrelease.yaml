@@ -26,6 +26,23 @@ spec:
       # LiteLLM otherwise fetches its model cost map from GitHub at startup.
       - name: LITELLM_LOCAL_MODEL_COST_MAP
         value: "True"
+    # Chart enables it when it detects Robusta SaaS; never wanted here.
+    enableTelemetry: false
+    # Read-only access to CRDs the health checks inspect (no Secrets).
+    customClusterRoleRules:
+      - apiGroups:
+          - cilium.io
+          - cert-manager.io
+          - externaldns.k8s.io
+          - gateway.envoyproxy.io
+          - volsync.backube
+          - wgpolicyk8s.io
+          - kyverno.io
+          - policies.kyverno.io
+          - spdx.softwarecomposition.kubescape.io
+          - tuppr.home-operations.com
+        resources: ["*"]
+        verbs: ["get", "list", "watch"]
     extraEnvVarsSecrets:
       - holmesgpt-secret
     modelList:

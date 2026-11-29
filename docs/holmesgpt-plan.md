@@ -49,10 +49,18 @@ All in `o11y` beside Alertmanager.
 - `app/ciliumnetworkpolicy.yaml`:
     - Ingress to holmes `:5050` only from `alert-to-llm` and `holmes-operator`. The `/api/admin/*` endpoints are unauthenticated, so the CNP is their protection.
     - Egress: kube-apiserver `:6443`, Thanos query, Loki gateway, `192.168.5.70:11437`, `192.168.5.40:443`, the GitHub MCP pod, and `toFQDNs` for `api.backblazeb2.com`, `*.backblazeb2.com`, `api.github.com` and `github.com`. Needs `ndots: 1`.
-- `app/healthchecks.yaml`: starter `ScheduledHealthCheck`s for the operator test:
-    - `flux-health` (hourly): suspended or failed Kustomizations/HelmReleases.
-    - `backup-health` (daily): Volsync `ReplicationSource` last-sync age, `backblaze-exporter` freshness and TrueNAS cloud sync task state.
-    - `storage-health` (daily): TrueNAS pool/disk state, SMART results and iSCSI PVC errors.
+- `app/healthchecks.yaml`: `ScheduledHealthCheck`s. The later ones target failure modes from this repo's fix history:
+    - `cluster-error-sweep` (every 30m): bad pods, Warning events, failing Flux resources, Loki error spikes, firing alerts.
+    - `o11y-pipeline-health` (daily): down targets, missing jobs, stale exporters, Loki volume per source, ruler/rule failures, Thanos lag, Vector errors.
+    - `edge-and-dns-health` (daily): certificates, external-dns, cloudflared, Gateway/HTTPRoute/SecurityPolicy status, 5xx, Gatus, LB IPs, CoreDNS.
+    - `backup-health` (daily): Volsync last-sync age and mover/cache-scrub job hygiene, TrueNAS snapshot/replication tasks, B2 freshness.
+    - `storage-health` (daily): TrueNAS pools/disks/SMART, iSCSI latency outliers, read-only remounts, PVC binding.
+    - `resource-review` (daily): throttling, memory vs limit, OOMs, probe failures, over-provisioning, PVC fill forecasts, Loki error patterns.
+    - `security-triage` (daily): context and verdicts for `category=security` alerts that already fired. Never opens GitHub issues.
+    - `hubble-drop-review` (daily): Hubble drops classified as noise, policy gap or suspicious against a 7-day baseline.
+    - `gitops-drift` (weekly): Flux retries/rollbacks, version skew, tuppr, undigested images, stale failing Renovate PRs.
+    - `policy-coverage` (weekly): pods no CNP selects, broad egress, new host/LAN exposure, Kyverno and Kubescape findings.
+    - `customClusterRoleRules` adds read-only access to the Cilium, cert-manager, external-dns, Envoy Gateway, Volsync, Kyverno, Kubescape and tuppr CRDs these checks read.
     - One `TriggeredHealthCheck` (`o11y-rollouts`) on Deployment rollouts in `o11y`. It watches only its own namespace, and Flux's `targetNamespace` pins it to `o11y`. To cover another namespace, ship a check from that namespace's app.
 
 ### `o11y/alert-to-llm/` (rename of `alert-to-zeroclaw`)
