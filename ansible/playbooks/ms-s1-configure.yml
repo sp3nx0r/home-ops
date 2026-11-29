@@ -1683,7 +1683,14 @@
         owner: root
         group: root
         mode: "0640" # holds the API key; nginx reads it as root
+        # nginx -t against the vhost alone (with the real key) before it goes live
+        validate: >-
+          sh -c 'printf "events {}\nhttp {\ninclude %s;\n}\n" > /tmp/nginx-validate.conf
+          && nginx -t -c /tmp/nginx-validate.conf; rc=$?; rm -f /tmp/nginx-validate.conf; exit $rc'
         content: |
+          # Map keys embed the full API key; the default 64-byte bucket is too small.
+          map_hash_bucket_size 256;
+
           # OpenAI clients send "Authorization: Bearer", Anthropic clients "x-api-key".
           map "$http_authorization|$http_x_api_key" $llama_swap_authorized {
               default 0;
