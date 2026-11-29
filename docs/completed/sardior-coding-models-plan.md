@@ -230,6 +230,18 @@ Resources:
 - The worker's MTP draft length went from 2 to 3 (results below).
 - Superseded llama.cpp builds, downloads and GGUFs no longer listed in `llama_model_files` are deleted after the models pass their health check.
 
+Worker results (code-generation prompts, thinking off, 600-token outputs, medians of 2 runs):
+
+| Worker config     | Single-stream tok/s | Per-stream tok/s, 6 concurrent | MTP acceptance |
+| ----------------- | ------------------: | -----------------------------: | -------------: |
+| Q4, draft n=2     |                87.3 |                           27.0 |           0.86 |
+| Q5, draft n=2     |                82.2 |                           23.3 |           0.84 |
+| **Q5, draft n=3** |            **86.9** |                       **25.8** |           0.79 |
+
+- Q5 cost about 6% single-stream and 14% under load at n=2. Drafting 3 tokens wins most of that back, so the higher-quality quant runs at nearly Q4 speed.
+- llama-server ignores a per-request `speculative.n_max`; the draft length only changes server-side.
+- After the change: GTT use is 65 of 96 GiB without mag-mell, and the llama-swap systemd exposure score went from 8.4 to 1.6.
+
 Not done: TLS, and a key separate from Ollama's (review item 3). Traffic to `:11437` is still plain HTTP on the LAN.
 
 ## Rollback
