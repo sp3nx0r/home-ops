@@ -5,11 +5,13 @@ POST /healthcheck  HolmesGPT operator webhook destination: relay failed checks.
 GET  /healthz      liveness.
 """
 
+import http.client
 import json
 import os
 import queue
 import threading
 import time
+import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -74,6 +76,27 @@ def first_seen(key):
         return True
 
 
+def forget(key):
+    with seen_lock:
+        seen.pop(key, None)
+
+
+def ask_holmes(body, attempts=3):
+    # Holmes is a single pod: a rollout or restart drops in-flight requests, so
+    # retry connection failures and 5xx with a pause long enough for a restart.
+    for i in range(attempts):
+        try:
+            return post_json(HOLMES_URL, body, headers={"X-API-Key": HOLMES_API_KEY}, timeout=HOLMES_TIMEOUT)
+        except urllib.error.HTTPError as e:
+            if e.code < 500 or i == attempts - 1:
+                raise
+        except (urllib.error.URLError, ConnectionError, http.client.HTTPException):
+            if i == attempts - 1:
+                raise
+        print(f"holmes call failed (attempt {i + 1}), retrying in 60s", flush=True)
+        time.sleep(60)
+
+
 def clip(v, n=300):
     # Alert text is untrusted; cap it so a crafted label/annotation can't dominate the prompt.
     v = str(v).replace("\n", " ")
@@ -105,11 +128,8 @@ def investigate(payload):
     name = payload.get("commonLabels", {}).get("alertname", "alert group")
     started = time.time()
     try:
-        resp = post_json(
-            HOLMES_URL,
-            {"ask": alert_prompt(payload), "model": HOLMES_MODEL, "additional_system_prompt": SYSTEM_PROMPT},
-            headers={"X-API-Key": HOLMES_API_KEY},
-            timeout=HOLMES_TIMEOUT,
+        resp = ask_holmes(
+            {"ask": alert_prompt(payload), "model": HOLMES_MODEL, "additional_system_prompt": SYSTEM_PROMPT}
         )
         analysis = (resp or {}).get("analysis") or "(empty analysis)"
         tools = len((resp or {}).get("tool_calls") or [])
@@ -117,6 +137,7 @@ def investigate(payload):
         discord(f"🔎 {name}", analysis + footer, 0x3B82F6, payload.get("externalURL"))
     except Exception as e:  # noqa: BLE001 - report every failure to Discord
         print(f"investigation of {name} failed: {e}", flush=True)
+        forget(key)  # let Alertmanager's next notification retry this group
         discord(f"⚠️ Holmes failed on {name}", str(e), 0xF59E0B)
 
 
