@@ -149,6 +149,7 @@ def worker():
             resp = ask(thread_id, question)
             tools = len(resp.get("tool_calls") or [])
             footer = f"\n-# {tools} tool calls · {time.time() - started:.0f}s · {HOLMES_MODEL}"
+            print(f"answered thread={thread_id} tools={tools} secs={time.time() - started:.0f}", flush=True)
             send(thread_id, (resp.get("analysis") or "(empty answer)") + footer)
         except Exception as e:  # noqa: BLE001 - report every failure in the thread
             print(f"holmes failed: {e}", flush=True)
@@ -168,6 +169,7 @@ def enqueue(thread_id, question):
     except queue.Full:
         send(thread_id, "⚠️ Queue full, try again later.")
         return
+    print(f"accepted thread={thread_id} chars={len(question)} ahead={ahead}", flush=True)
     if ahead:
         send(thread_id, f"-# queued, {ahead} ahead")
 
