@@ -53,7 +53,7 @@ All in `o11y` beside Alertmanager.
     - `o11y-pipeline-health` (daily): down targets, missing jobs, stale exporters, Loki volume per source, ruler/rule failures, Thanos lag, Vector errors.
     - `edge-and-dns-health` (daily): certificates, external-dns, cloudflared, Gateway/HTTPRoute/SecurityPolicy status, 5xx, Gatus, LB IPs, CoreDNS.
     - `backup-health` (daily): Volsync last-sync age and mover/cache-scrub job hygiene, TrueNAS snapshot/replication tasks, B2 freshness.
-    - `storage-health` (daily): TrueNAS pools/disks/SMART, iSCSI latency outliers, read-only remounts, PVC binding.
+    - `storage-health` (daily): TrueNAS pool health, vdev errors, scrubs, disk temperatures and alerts (exporter metrics; no SMART), iSCSI latency outliers, read-only remounts, PVC binding.
     - `resource-review` (daily): throttling, memory vs limit, OOMs, probe failures, over-provisioning, PVC fill forecasts, Loki error patterns.
     - `security-triage` (daily): context and verdicts for `category=security` alerts that already fired. Never opens GitHub issues.
     - `hubble-drop-review` (daily): Hubble drops classified as noise, policy gap or suspicious against a 7-day baseline.
