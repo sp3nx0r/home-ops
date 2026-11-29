@@ -28,8 +28,7 @@ spec:
   mode: alert
   query: >-
     Check backups end to end. Volsync ReplicationSources: any whose last sync is older
-    than 26 hours or that report errors. TrueNAS: cloud sync tasks to Backblaze B2 and
-    their last run state, and periodic snapshot tasks. B2: the backup buckets still
+    than 26 hours or that report errors. TrueNAS: periodic snapshot and replication tasks. B2: the backup buckets still
     receive new file versions within the last 2 days and keep their lifecycle rules.
     Also check the backblaze-exporter metrics are fresh. Fail if any backup is stale or failing.
   destinations:

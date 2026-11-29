@@ -74,6 +74,12 @@ def first_seen(key):
         return True
 
 
+def clip(v, n=300):
+    # Alert text is untrusted; cap it so a crafted label/annotation can't dominate the prompt.
+    v = str(v).replace("\n", " ")
+    return v if len(v) <= n else v[:n] + "…"
+
+
 def alert_prompt(payload):
     lines = ["Investigate this firing Alertmanager alert group and find the root cause.", ""]
     for a in payload.get("alerts", []):
@@ -81,10 +87,10 @@ def alert_prompt(payload):
             continue
         labels, ann = a.get("labels", {}), a.get("annotations", {})
         lines.append(f"Alert {labels.get('alertname')} since {a.get('startsAt')}")
-        lines.append("  labels: " + ", ".join(f"{k}={v}" for k, v in sorted(labels.items())))
+        lines.append("  labels: " + ", ".join(f"{k}={clip(v, 120)}" for k, v in sorted(labels.items())[:20]))
         for k in ("summary", "description", "runbook_url"):
             if ann.get(k):
-                lines.append(f"  {k}: {ann[k]}")
+                lines.append(f"  {k}: {clip(ann[k])}")
     return "\n".join(lines)
 
 
