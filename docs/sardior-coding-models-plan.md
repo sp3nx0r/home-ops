@@ -1,7 +1,7 @@
 # Coding Models on sardior (llama-swap + llama.cpp)
 
 > Host: sardior (MS-S1 MAX, Ryzen AI MAX+ 395 / Radeon 8060S, 128 GB unified, ~96 GiB GTT)
-> Status: in progress. Ansible and monitoring are in this branch; rollout and validation are pending.
+> Status: deployed and validated 2026-11-29. Old Ollama models still on disk (rollout step 6).
 > Related: [completed/ollama.md](./completed/ollama.md), [completed/ms-s1-provisioning-plan.md](./completed/ms-s1-provisioning-plan.md)
 
 ## Goal
@@ -97,11 +97,11 @@ sardior 192.168.5.70
 
 ## Rollout
 
-1. [ ] Merge the PR so Flux picks up the scrape job, CNP and alert. The ansible change is applied by hand.
-2. [ ] `just ansible ms-s1 --tags llama,nginx`. This downloads about 43 GB of GGUFs (verified by sha256), installs llama.cpp `b12845` and llama-swap `v277`, then starts and preloads both models. The play fails if either model isn't healthy within 10 minutes.
-3. [ ] `just ansible ms-s1 --tags ollama,models` to apply the Ollama memory settings and pull the two tracked models.
-4. [ ] Check the load logs: `journalctl -u llama-swap -b | rg -i 'kv|compute buffer|mtp|draft|error'`. Confirm full GPU offload, KV sizes, and that MTP loaded on both models.
-5. [ ] Run the validation below.
+1. [x] Merge the PR so Flux picks up the scrape job, CNP and alert. The ansible change is applied by hand.
+2. [x] `just ansible ms-s1 --tags llama,nginx`. This downloads about 43 GB of GGUFs (verified by sha256), installs llama.cpp `b12845` and llama-swap `v277`, then starts and preloads both models. The play fails if either model isn't healthy within 10 minutes.
+3. [x] `just ansible ms-s1 --tags ollama,models` to apply the Ollama memory settings and pull the two tracked models.
+4. [x] Check the load logs: `journalctl -u llama-swap -b | rg -i 'kv|compute buffer|mtp|draft|error'`. Confirm full GPU offload, KV sizes, and that MTP loaded on both models.
+5. [x] Run the validation below.
 6. [ ] Once validated, remove the replaced Ollama models: `ollama rm qwen3-coder-next:latest qwen3.8:latest`. That frees 68 GB of disk; neither model is in the pull list any more.
 7. [ ] Move this doc to `docs/completed/` and update `docs/completed/ollama.md` to cover the split.
 
@@ -132,10 +132,37 @@ curl -s -H "x-api-key: $KEY" -H 'anthropic-version: 2023-06-01' -H 'Content-Type
 }' | jq '{stop_reason, content}'
 ```
 
-- [ ] **Tool calls under concurrency.** Fire the OpenAI tool-call request 6× in parallel at `qwen3.6-35b-a3b` (and 2× at `qwen3.8-27b`), 20 rounds. Every response must be a well-formed tool call. One community report saw a newer HIP build fail on overlapping requests. If ours fails, roll `llama_cpp_version` back.
-- [ ] **Throughput.** Run `llama-bench` on sardior: `LD_LIBRARY_PATH=/opt/llama/current /opt/llama/current/llama-bench -m <gguf> -fa 1 -ub 1024 -p 512,8192,32768 -n 128`. Expect roughly pp512 ≥ 1,000 and tg128 ≥ 55 for Qwen3.6, and pp512 ≥ 250 and tg128 ≥ 12 for Qwen3.8 without MTP. Record the results here.
-- [ ] **MTP is helping.** Check that `llamacpp:spec_decode_num_accepted_tokens_total / llamacpp:spec_decode_num_draft_tokens_total` is above 0.5. Below that, drop `--spec-type` for that model.
-- [ ] **No CPU spill.** The load log shows all layers offloaded, and node-exporter shows no swap growth with both models and mag-mell loaded at once.
+- [x] **Tool calls under concurrency.** Fire the OpenAI tool-call request 6× in parallel at `qwen3.6-35b-a3b` (and 2× at `qwen3.8-27b`), 20 rounds. Every response must be a well-formed tool call. One community report saw a newer HIP build fail on overlapping requests. If ours fails, roll `llama_cpp_version` back.
+- [x] **Throughput.** Run `llama-bench` on sardior: `LD_LIBRARY_PATH=/opt/llama/current /opt/llama/current/llama-bench -m <gguf> -fa 1 -ub 1024 -p 512,8192,32768 -n 128`. Expect roughly pp512 ≥ 1,000 and tg128 ≥ 55 for Qwen3.6, and pp512 ≥ 250 and tg128 ≥ 12 for Qwen3.8 without MTP. Record the results here.
+- [x] **MTP is helping.** Check that `llamacpp:spec_decode_num_accepted_tokens_total / llamacpp:spec_decode_num_draft_tokens_total` is above 0.5. Below that, drop `--spec-type` for that model.
+- [x] **No CPU spill.** The load log shows all layers offloaded, and node-exporter shows no swap growth with both models and mag-mell loaded at once.
+
+### Results (2026-11-29, llama.cpp b12845 Vulkan)
+
+`llama-bench`, run with `-fa on -ub 1024 -ctk q8_0 -ctv q8_0 -lm none -r 2` and llama-swap stopped:
+
+| Model           | pp512 | tg128 | pp512 @ 32K depth | tg128 @ 32K depth |
+| --------------- | ----: | ----: | ----------------: | ----------------: |
+| Qwen3.6-35B-A3B | 1,561 |  60.4 |               746 |              50.6 |
+| Qwen3.8-27B     |   409 |  12.4 |               252 |              11.5 |
+
+Served through llama-swap, with MTP on:
+
+| Check                                       | Qwen3.6-35B-A3B            | Qwen3.8-27B             |
+| ------------------------------------------- | -------------------------- | ----------------------- |
+| Single-request generation                   | 84 tok/s                   | 26 tok/s                |
+| Concurrent tool calls (well-formed / total) | 120/120 (6 parallel × 20)  | 40/40 (2 parallel × 20) |
+| Per-stream tok/s under that concurrency     | 31 median (~185 aggregate) | 25 median               |
+| MTP acceptance (draft n=2)                  | 0.86                       | 0.87                    |
+
+- MTP roughly doubles the 27B's generation speed (12 → 26 tok/s) and lifts the worker from 60 to 84 tok/s. The acceptance rates were measured on short tool-call replies, so expect lower acceptance on long code output.
+- Memory: about 63 GB in use with both models resident, and about 82 GB with mag-mell also loaded in Ollama. Swap stayed at 0.
+
+### Rollout notes
+
+- The first run took nginx down for about 3 minutes. The auth `map` embeds the full API key, which exceeds the default 64-byte `map_hash_bucket_size`, so nginx rejected the config. The fix raises the bucket size, and the vhost task now runs `nginx -t` with the real key before writing the file.
+- This llama.cpp build replaced `--no-mmap` with `--load-mode none`. Mesa also needs a writable shader cache, which the unit now gets from a systemd `CacheDirectory`. `--cache-reuse` is unsupported on these hybrid-attention models.
+- llama-swap only logs its own proxy lines by default. `logToStdout: both` sends llama-server's output to journald as well.
 
 ## Client setup (T3 Code)
 

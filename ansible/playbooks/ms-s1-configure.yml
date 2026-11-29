@@ -1598,6 +1598,7 @@
           # Managed by Ansible (ms-s1-configure.yml)
           healthCheckTimeout: 900
           logLevel: info
+          logToStdout: both # include llama-server output in journald/Loki
           startPort: 10001
           globalTTL: 0
           macros:
