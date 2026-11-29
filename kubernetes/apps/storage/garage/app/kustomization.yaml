@@ -9,4 +9,5 @@ resources:
   - ./prometheusrule.yaml
   - ./volsync.yaml
   - ./cache-scrub.yaml
+  - ./lifecycle.yaml
   - ./secret.yaml

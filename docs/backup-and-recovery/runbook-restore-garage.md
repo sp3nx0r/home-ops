@@ -133,6 +133,19 @@ kubectl -n storage exec garage-0 -- /garage block list-errors
 
 Then confirm the S3 clients recovered: Loki and Thanos queries return data, and Pocket ID loads.
 
+## Clearing block errors without a restore
+
+`GarageBlockResyncErrors` with a handful of blocks usually means objects whose data is gone, not a broken volume. Find what references each block, then purge it:
+
+```sh
+kubectl -n storage exec garage-0 -- /garage block list-errors
+kubectl -n storage exec garage-0 -- /garage block info <hash>
+kubectl -n storage exec garage-0 -- /garage block purge --yes <hash>   # one hash per call; v2.4.1 rejects several
+kubectl -n storage exec garage-0 -- /garage block retry-now --all
+```
+
+`purge` deletes every object and multipart upload referencing the block. A reference with `MPU` set in `block info` is an abandoned multipart upload: it doesn't appear in `ListObjects`, so Thanos or Loki retention never removes it. The `garage-lifecycle` CronJob (`kubernetes/apps/storage/garage/app/lifecycle.yaml`) sets an `AbortIncompleteMultipartUpload` rule (1 day) on `thanos` and `loki-chunks` daily, so new ones age out on their own. Rerun it after a metadata restore with `kubectl -n storage create job --from=cronjob/garage-lifecycle garage-lifecycle-manual`.
+
 ## Troubleshooting
 
 | Symptom                                   | Cause                                                   | Fix                                                                             |

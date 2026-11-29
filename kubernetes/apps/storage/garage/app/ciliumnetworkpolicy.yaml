@@ -32,6 +32,10 @@ spec:
         - matchLabels:
             io.kubernetes.pod.namespace: security
             app.kubernetes.io/name: pocket-id
+        # Daily lifecycle-rule CronJob (./lifecycle.yaml)
+        - matchLabels:
+            io.kubernetes.pod.namespace: storage
+            app.kubernetes.io/name: garage-lifecycle
       toPorts:
         - ports:
             - port: "3900"

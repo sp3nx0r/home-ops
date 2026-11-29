@@ -1,0 +1,141 @@
+# yaml-language-server: $schema=https://kubernetesjsonschema.dev/v1.18.0-standalone-strict/all.json
+# Chart and garage CLI can't set lifecycle rules; daily re-apply also survives a garage-meta restore.
+# Shell vars use bare $var (not ${var}) so Flux's envsubst leaves them alone.
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: garage-lifecycle-secret
+type: Opaque
+stringData:
+  AWS_ACCESS_KEY_ID: ${GARAGE_LIFECYCLE_KEY_ID}
+  AWS_SECRET_ACCESS_KEY: ${GARAGE_LIFECYCLE_SECRET_KEY}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: garage-lifecycle
+data:
+  # A crashed multipart upload is invisible to ListObjects, so nothing else ever
+  # cleans it up; its missing blocks then trip GarageBlockResyncErrors.
+  lifecycle.json: |
+    {
+      "Rules": [
+        {
+          "ID": "abort-incomplete-mpu",
+          "Status": "Enabled",
+          "Filter": { "Prefix": "" },
+          "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 1 }
+        }
+      ]
+    }
+  aws-config: |
+    [default]
+    region = garage
+    s3 =
+      addressing_style = path
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: garage-lifecycle
+spec:
+  timeZone: America/Chicago
+  schedule: "15 3 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 300
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: garage-lifecycle
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: apply
+              image: docker.io/amazon/aws-cli:2.39.5@sha256:0cea63506f28774b70b1a3dd1934f49bc202d9784dee23370acc81438e8d0292
+              command: ["/bin/sh", "-ec"]
+              args:
+                - |
+                  for bucket in loki-chunks thanos; do
+                    aws s3api put-bucket-lifecycle-configuration --bucket "$bucket" \
+                      --lifecycle-configuration file:///config/lifecycle.json
+                    echo "$bucket: $(aws s3api get-bucket-lifecycle-configuration --bucket "$bucket" --query 'Rules[].ID' --output text)"
+                  done
+              env:
+                - name: AWS_ENDPOINT_URL
+                  value: http://garage.storage.svc.cluster.local:3900
+                - name: AWS_CONFIG_FILE
+                  value: /config/aws-config
+                - name: HOME
+                  value: /tmp
+              envFrom:
+                - secretRef:
+                    name: garage-lifecycle-secret
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 64Mi
+                limits:
+                  memory: 256Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: config
+                  mountPath: /config
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: config
+              configMap:
+                name: garage-lifecycle
+            - name: tmp
+              emptyDir: {}
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/cilium.io/ciliumnetworkpolicy_v2.json
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: garage-lifecycle
+spec:
+  endpointSelector:
+    matchLabels:
+      io.kubernetes.pod.namespace: storage
+      app.kubernetes.io/name: garage-lifecycle
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: storage
+            app.kubernetes.io/name: garage
+      toPorts:
+        - ports:
+            - port: "3900"
+              protocol: TCP

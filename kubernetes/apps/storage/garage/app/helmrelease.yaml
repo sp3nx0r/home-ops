@@ -83,6 +83,15 @@ spec:
             - name: thanos
               read: true
               write: true
+        # Owner-only (no data access) for ./lifecycle.yaml; lifecycle calls need owner from Garage v2.5.0
+        lifecycle:
+          keyId: "${GARAGE_LIFECYCLE_KEY_ID}"
+          secretKey: "${GARAGE_LIFECYCLE_SECRET_KEY}"
+          buckets:
+            - name: loki-chunks
+              owner: true
+            - name: thanos
+              owner: true
       buckets:
         - name: loki-chunks
           keys:
