@@ -65,11 +65,22 @@
               recursive: true
           no_log: true
 
+        # Passphrase goes over stdin (midclt only takes argv, readable via /proc).
+        # no_log hides module args; failures surface via the job checks below.
         - name: Unlock pool datasets
           ansible.builtin.command:
-            cmd: "midclt call pool.dataset.unlock tank '{{ _unlock_payload | to_json }}'"
+            argv:
+              - python3
+              - -c
+              - |
+                import json, sys
+                from truenas_api_client import Client
+                with Client() as c:
+                    print(c.call("pool.dataset.unlock", "tank", json.load(sys.stdin)))
+            stdin: "{{ _unlock_payload | to_json }}"
           register: _unlock_job
           changed_when: true
+          no_log: true
 
         - name: Wait for unlock job to leave active state
           ansible.builtin.command:
