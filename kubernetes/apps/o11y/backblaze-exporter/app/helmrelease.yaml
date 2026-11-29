@@ -16,7 +16,7 @@ spec:
           app:
             image:
               repository: docker.io/t0mmili/backblaze-prometheus-exporter
-              tag: 0.1.0@sha256:1f969f9accf7845b07131108f4d319a373010e24fcd55e7236a634834f3689d9
+              tag: 0.2.0@sha256:8b7a09932900050fe654444373f111cec066515c8d53ce34e1e6337370068620
             env:
               TZ: America/Chicago
               B2_APPLICATION_KEY_ID:
@@ -45,40 +45,25 @@ spec:
                 --worker-tmp-dir=/dev/shm
                 --log-level=warning
             probes:
-              # Liveness verifies the B2 collection thread is actually producing
-              # metrics, not just that the Flask server answers. Upstream's
-              # collection_loop() calls init_b2() once *outside* its while loop
-              # and init_b2() re-raises B2ConnectionError, so a transient DNS or
-              # connection error at startup kills the collector thread for good
-              # while gunicorn keeps serving an empty /metrics. A plain httpGet
-              # probe can't see that, so the pod ran 6h+ with no B2 metrics after
-              # the 2026-08-30 reboot. Failing liveness on missing metrics forces
-              # a restart so the exporter re-authorizes.
-              # STOPGAP: track fixing this at the source (make the upstream
-              # collector re-init/retry inside the loop) and drop this exec probe.
+              # /healthz = collector thread alive (B2-independent); /readyz = fresh B2 data. `/` always returns 200.
               liveness:
                 enabled: true
                 custom: true
                 spec:
-                  exec:
-                    command:
-                      - python3
-                      - -c
-                      - |
-                        import sys, urllib.request
-                        body = urllib.request.urlopen("http://localhost:52000/metrics", timeout=4).read()
-                        sys.exit(0 if b"backblaze_b2_scrape_success" in body else 1)
-                  initialDelaySeconds: 60
+                  httpGet:
+                    path: /healthz
+                    port: &port 52000
+                  initialDelaySeconds: 30
                   periodSeconds: 30
-                  timeoutSeconds: 10
+                  timeoutSeconds: 5
                   failureThreshold: 3
               readiness:
                 enabled: true
                 custom: true
                 spec:
                   httpGet:
-                    path: /
-                    port: &port 52000
+                    path: /readyz
+                    port: *port
                   initialDelaySeconds: 15
                   periodSeconds: 30
                   timeoutSeconds: 5
@@ -97,8 +82,8 @@ spec:
         reloader.stakater.com/auto: "true"
       securityContext:
         runAsNonRoot: true
-        runAsUser: 100
-        runAsGroup: 101
+        runAsUser: 10001
+        runAsGroup: 10001
     persistence:
       application-key:
         type: secret
