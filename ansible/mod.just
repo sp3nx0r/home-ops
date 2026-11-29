@@ -13,8 +13,6 @@ init:
     uv venv --allow-existing "{{ venv }}"
     uv pip install --python "{{ venv }}/bin/python" ansible-core ansible-lint boto3 botocore
     "{{ venv }}/bin/ansible-galaxy" collection install -r requirements.yml --force
-    # Patch arensb.truenas 1.14.4 — remove broken filesystem action plugin
-    rm -f ~/.ansible/collections/ansible_collections/arensb/truenas/plugins/action/filesystem.py
 
 [doc('Lint Ansible playbooks and roles')]
 [group('ansible')]

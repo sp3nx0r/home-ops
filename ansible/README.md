@@ -149,13 +149,9 @@ and direct `midclt` API calls for features the collection doesn't cover.
 ## Prerequisites
 
 ```bash
-# Install everything via Taskfile (uses uv + venv)
-task ansible:init
+# Install everything (uses uv + venv)
+just ansible init
 ```
-
-> **Note:** The `ansible:init` task patches a known bug in `arensb.truenas`
-> 1.14.4 by removing a broken action plugin (`filesystem.py`) that causes
-> import errors.
 
 ### SSH access
 
