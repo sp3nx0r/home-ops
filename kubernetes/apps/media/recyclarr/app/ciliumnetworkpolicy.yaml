@@ -5,14 +5,22 @@ kind: CiliumNetworkPolicy
 metadata:
   name: recyclarr
 spec:
-  # Syncs TRaSH-Guides config into sonarr/radarr. No service/route and nothing
-  # connects to it, so ingress is denied entirely. It pulls guides from GitHub
-  # (world:443) and pushes to the *arr APIs (intra-media).
+  # Syncs TRaSH-Guides config into sonarr/radarr. Only Prometheus connects in
+  # (metrics :7983); the API on :7982 is reached via kubectl exec, not the network.
+  # It pulls guides from GitHub (world:443) and pushes to the *arr APIs (intra-media).
   endpointSelector:
     matchLabels:
       io.kubernetes.pod.namespace: media
       app.kubernetes.io/name: recyclarr
-  ingress: []
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: o11y
+            app.kubernetes.io/name: prometheus
+      toPorts:
+        - ports:
+            - port: "7983"
+              protocol: TCP
   egress:
     # DNS resolution (L7 so lookups are visible to Cilium's DNS proxy)
     - toEndpoints:
