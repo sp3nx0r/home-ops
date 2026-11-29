@@ -1,0 +1,298 @@
+---
+# ===== llama.cpp + llama-swap =============================================
+# Prebuilt Vulkan llama-server (Mesa RADV); llama-swap keeps the coding
+# models resident and exposes OpenAI + Anthropic APIs on localhost.
+
+- name: Ensure llama system user exists
+  ansible.builtin.user:
+    name: "{{ llama_user }}"
+    system: true
+    create_home: false
+    home: "{{ llama_install_path }}"
+    shell: /usr/sbin/nologin
+    groups: [render, video]
+    append: true
+  tags: [llama]
+
+- name: Create llama directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: "{{ llama_user }}"
+    mode: "0755"
+  loop:
+    - "{{ llama_install_path }}"
+    - "{{ llama_install_path }}/dl"
+    - "{{ llama_models_path }}"
+    - /etc/llama-swap
+  tags: [llama]
+
+- name: Download llama.cpp Vulkan build
+  vars:
+    _base: "https://github.com/ggml-org/llama.cpp/releases/download"
+  ansible.builtin.get_url:
+    url: "{{ _base }}/{{ llama_cpp_version }}/llama-{{ llama_cpp_version }}-bin-ubuntu-vulkan-x64.tar.gz"
+    dest: "{{ llama_install_path }}/dl/llama-{{ llama_cpp_version }}-vulkan.tar.gz"
+    checksum: "sha256:{{ llama_cpp_sha256 }}"
+    mode: "0644"
+  tags: [llama]
+
+- name: Install llama.cpp Vulkan build
+  ansible.builtin.unarchive:
+    src: "{{ llama_install_path }}/dl/llama-{{ llama_cpp_version }}-vulkan.tar.gz"
+    dest: "{{ llama_install_path }}"
+    remote_src: true
+    owner: root
+    group: root
+    extra_opts: [--no-same-owner]
+    creates: "{{ llama_install_path }}/llama-{{ llama_cpp_version }}/llama-server"
+  tags: [llama]
+
+- name: Point current llama.cpp at the pinned build
+  ansible.builtin.file:
+    src: "{{ llama_install_path }}/llama-{{ llama_cpp_version }}"
+    dest: "{{ llama_install_path }}/current"
+    state: link
+    force: "{{ ansible_check_mode }}"
+  notify: restart llama-swap
+  tags: [llama]
+
+- name: Check llama-swap version
+  ansible.builtin.command:
+    cmd: /usr/local/bin/llama-swap -version
+  register: _llama_swap_version
+  changed_when: false
+  failed_when: false
+  tags: [llama]
+
+- name: Download llama-swap
+  vars:
+    _base: "https://github.com/mostlygeek/llama-swap/releases/download"
+    _file: "llama-swap_{{ llama_swap_version[1:] }}_linux_amd64.tar.gz"
+  ansible.builtin.get_url:
+    url: "{{ _base }}/{{ llama_swap_version }}/{{ _file }}"
+    dest: "{{ llama_install_path }}/dl/{{ _file }}"
+    checksum: "sha256:{{ llama_swap_sha256 }}"
+    mode: "0644"
+  tags: [llama]
+
+- name: Install llama-swap
+  ansible.builtin.unarchive:
+    src: "{{ llama_install_path }}/dl/llama-swap_{{ llama_swap_version[1:] }}_linux_amd64.tar.gz"
+    dest: /usr/local/bin
+    remote_src: true
+    include: [llama-swap]
+    owner: root
+    group: root
+    extra_opts: [--no-same-owner]
+    mode: "0755"
+  when: >-
+    _llama_swap_version.rc != 0 or
+    llama_swap_version[1:] not in (_llama_swap_version.stdout | default(''))
+  notify: restart llama-swap
+  tags: [llama]
+
+- name: Download GGUF models
+  ansible.builtin.get_url:
+    url: "https://huggingface.co/{{ item.repo }}/resolve/{{ item.revision }}/{{ item.file }}"
+    dest: "{{ llama_models_path }}/{{ item.file | basename }}"
+    checksum: "sha256:{{ item.sha256 }}"
+    owner: root
+    group: "{{ llama_user }}"
+    mode: "0644"
+    timeout: 60
+  loop: "{{ llama_model_files }}"
+  loop_control:
+    label: "{{ item.file }}"
+  notify: restart llama-swap
+  tags: [llama, models]
+
+- name: Configure llama-swap
+  ansible.builtin.copy:
+    dest: /etc/llama-swap/config.yaml
+    owner: root
+    group: "{{ llama_user }}"
+    mode: "0640"
+    validate: /usr/local/bin/llama-swap -validate -config %s
+    content: |
+      # Managed by Ansible (ms-s1-configure.yml)
+      healthCheckTimeout: 900
+      logLevel: info
+      logToStdout: both # include llama-server output in journald/Loki
+      startPort: 10001
+      globalTTL: 0
+      macros:
+        server: >-
+          {{ llama_install_path }}/current/llama-server
+          --host 127.0.0.1 --port ${PORT}
+          --n-gpu-layers 999 --load-mode none --flash-attn on
+          --cache-type-k q8_0 --cache-type-v q8_0
+          --batch-size 2048 --ubatch-size 1024
+          --metrics
+      models:
+      {% for id, m in llama_swap_models.items() %}
+        "{{ id }}":
+          name: "{{ m.name }}"
+          cmd: ${server} --alias {{ id }} {{ m.args }}
+          env:
+            - "LD_LIBRARY_PATH={{ llama_install_path }}/current"
+      {% endfor %}
+      routing:
+        router:
+          use: group
+          settings:
+            groups:
+              coding:
+                swap: false
+                exclusive: false
+                persistent: true
+                members: {{ llama_swap_models.keys() | list | to_json }}
+      hooks:
+        on_startup:
+          preload: {{ llama_swap_models.keys() | list | to_json }}
+  notify: restart llama-swap
+  tags: [llama]
+
+- name: Deploy llama-swap systemd service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/llama-swap.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=llama-swap (llama.cpp model router)
+      After=network-online.target
+      Wants=network-online.target
+
+      [Service]
+      Type=simple
+      User={{ llama_user }}
+      Group={{ llama_user }}
+      SupplementaryGroups=render video
+      ExecStart=/usr/local/bin/llama-swap \
+        --config /etc/llama-swap/config.yaml \
+        --listen {{ llama_swap_listen }}
+      # Mesa's Vulkan shader cache; HOME (/opt/llama) is not writable.
+      CacheDirectory=llama
+      Environment=XDG_CACHE_HOME=/var/cache/llama
+      Restart=always
+      RestartSec=10
+      LimitMEMLOCK=infinity
+      NoNewPrivileges=true
+      ProtectSystem=full
+      ProtectHome=true
+      PrivateTmp=true
+      StandardOutput=journal
+      StandardError=journal
+
+      [Install]
+      WantedBy=multi-user.target
+  notify: restart llama-swap
+  tags: [llama]
+
+- name: Enable and start llama-swap
+  ansible.builtin.systemd:
+    name: llama-swap
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: not ansible_check_mode
+  tags: [llama]
+
+# ===== Nginx llama-swap proxy (API key + metrics) ========================
+
+- name: Configure nginx llama-swap proxy
+  diff: false # content holds a secret
+  ansible.builtin.copy:
+    dest: /etc/nginx/sites-available/llama-swap
+    owner: root
+    group: root
+    mode: "0640" # holds the API key; nginx reads it as root
+    # nginx -t against the vhost alone (with the real key) before it goes live
+    validate: >-
+      sh -c 'd=$(mktemp -d) && printf "events {}\nhttp {\ninclude %s;\n}\n" > "$d/v.conf"
+      && nginx -t -c "$d/v.conf"; rc=$?; rm -rf "$d"; exit $rc'
+    content: |
+      # Map keys embed the full API key; the default 64-byte bucket is too small.
+      map_hash_bucket_size 256;
+
+      # OpenAI clients send "Authorization: Bearer", Anthropic clients "x-api-key".
+      map "$http_authorization|$http_x_api_key" $llama_swap_authorized {
+          default 0;
+          "Bearer {{ ollama_api_key }}|" 1;
+          "|{{ ollama_api_key }}" 1;
+      }
+
+      server {
+          listen {{ llama_swap_proxy_listen }};
+          client_max_body_size 64m; # agent requests carry long histories
+
+          location / {
+              if ($llama_swap_authorized = 0) {
+                  return 401 '{"error": "unauthorized"}';
+              }
+
+              proxy_pass http://{{ llama_swap_listen }};
+              proxy_set_header Host 127.0.0.1;
+              proxy_set_header X-Real-IP $remote_addr;
+              proxy_buffering off;
+              proxy_read_timeout 1800s;
+              proxy_send_timeout 1800s;
+
+              proxy_set_header Connection "";
+              proxy_http_version 1.1;
+              chunked_transfer_encoding on;
+          }
+      }
+
+      # Unauthenticated metrics only, like the other exporters on this host.
+      server {
+          listen {{ llama_swap_metrics_listen }};
+
+          # Exact paths with fixed upstream URIs; the raw request URI is never forwarded.
+          location = /metrics {
+              limit_except GET { deny all; }
+              proxy_pass http://{{ llama_swap_listen }}/metrics;
+          }
+      {% for id in llama_swap_models %}
+          location = /upstream/{{ id }}/metrics {
+              limit_except GET { deny all; }
+              proxy_pass http://{{ llama_swap_listen }}/upstream/{{ id }}/metrics;
+          }
+      {% endfor %}
+          location / {
+              return 404;
+          }
+      }
+  notify: restart nginx
+  tags: [nginx, llama]
+
+- name: Enable llama-swap nginx site
+  ansible.builtin.file:
+    src: /etc/nginx/sites-available/llama-swap
+    dest: /etc/nginx/sites-enabled/llama-swap
+    state: link
+    force: "{{ ansible_check_mode }}"
+  notify: restart nginx
+  tags: [nginx, llama]
+
+# ===== Validation =========================================================
+
+- name: Apply pending restarts before validating
+  ansible.builtin.meta: flush_handlers
+  tags: [validate, llama]
+
+- name: Wait for each coding model to load
+  ansible.builtin.uri:
+    url: "http://{{ llama_swap_listen }}/upstream/{{ item }}/health"
+    method: GET
+    status_code: 200
+    timeout: 30
+  register: _llama_health
+  until: _llama_health.status == 200
+  retries: 60
+  delay: 10
+  changed_when: false
+  loop: "{{ llama_swap_models.keys() | list }}"
+  when: not ansible_check_mode
+  tags: [validate, llama]

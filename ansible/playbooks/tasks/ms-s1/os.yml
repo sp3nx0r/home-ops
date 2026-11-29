@@ -1,0 +1,211 @@
+---
+# ===== APT — packages =====================================================
+
+- name: Update apt cache
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+  tags: [apt]
+
+- name: Install packages
+  ansible.builtin.apt:
+    name: "{{ ms_s1_packages }}"
+    state: present
+  tags: [apt]
+
+# ===== Unattended upgrades ==================================================
+
+- name: Configure unattended-upgrades
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/50unattended-upgrades
+    mode: "0644"
+    content: |
+      Unattended-Upgrade::Allowed-Origins {
+          "${distro_id}:${distro_codename}";
+          "${distro_id}:${distro_codename}-security";
+          "${distro_id}ESMApps:${distro_codename}-apps-security";
+          "${distro_id}ESM:${distro_codename}-infra-security";
+          "${distro_id}:${distro_codename}-updates";
+      };
+      Unattended-Upgrade::AutoFixInterruptedDpkg "true";
+      Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+      Unattended-Upgrade::Remove-Unused-Dependencies "true";
+      Unattended-Upgrade::Automatic-Reboot "true";
+      Unattended-Upgrade::Automatic-Reboot-Time "04:00";
+  tags: [apt, unattended-upgrades]
+
+- name: Enable automatic apt updates
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    mode: "0644"
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+      APT::Periodic::Download-Upgradeable-Packages "1";
+      APT::Periodic::AutocleanInterval "7";
+  tags: [apt, unattended-upgrades]
+
+# ===== TPM LUKS auto-decrypt (Clevis) =======================================
+# Clevis packages are installed via apt above, but binding requires
+# interactive passphrase input that Ansible can't provide.
+# See docs/ms-s1-provisioning-plan.md for manual TPM setup steps.
+
+# ===== Sudo — passwordless for ansible user =================================
+
+- name: Configure passwordless sudo
+  ansible.builtin.copy:
+    dest: "/etc/sudoers.d/{{ ansible_user }}"
+    content: "{{ ansible_user }} ALL=(ALL) NOPASSWD: ALL\n"
+    mode: "0440"
+    validate: /usr/sbin/visudo -cf %s
+  tags: [system]
+
+# ===== SSH hardening ========================================================
+
+- name: Remove cloud-init SSH override
+  ansible.builtin.file:
+    path: /etc/ssh/sshd_config.d/50-cloud-init.conf
+    state: absent
+  notify: restart sshd
+  tags: [ssh]
+
+- name: Harden SSH configuration
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/99-hardened.conf
+    mode: "0644"
+    content: |
+      Protocol 2
+      PermitRootLogin no
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PubkeyAuthentication yes
+      AuthenticationMethods publickey
+      MaxAuthTries 3
+      MaxSessions 3
+      LoginGraceTime 30
+      X11Forwarding no
+      AllowTcpForwarding no
+      AllowAgentForwarding no
+      PermitEmptyPasswords no
+      UsePAM yes
+      KexAlgorithms sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org
+      Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com
+      MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com
+      HostKeyAlgorithms ssh-ed25519,rsa-sha2-512,rsa-sha2-256
+  notify: restart sshd
+  tags: [ssh]
+
+- name: Deploy authorized key
+  ansible.posix.authorized_key:
+    user: "{{ ansible_user }}"
+    key: "{{ lookup('file', ms_s1_ssh_pubkey_path) }}"
+    state: present
+    exclusive: true
+  tags: [ssh]
+
+# ===== Disable unnecessary services ========================================
+
+- name: Disable unnecessary services
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: false
+    state: stopped
+    masked: true
+  loop:
+    - bluetooth.service
+    - cups.service
+    - cups-browsed.service
+    - avahi-daemon.service
+    - avahi-daemon.socket
+  failed_when: false
+  tags: [system, hardening]
+
+# ===== System =============================================================
+
+- name: Extend LV to use full disk
+  community.general.lvol:
+    vg: ubuntu-vg
+    lv: ubuntu-lv
+    size: +100%FREE
+    resizefs: true
+  when: ansible_lvm.lvs['ubuntu-lv'] is defined
+  tags: [system]
+
+- name: Set hostname
+  ansible.builtin.hostname:
+    name: sardior
+  tags: [system]
+
+- name: Ensure hostname resolves in /etc/hosts
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    regexp: ".*sardior.*"
+    line: "{{ ms_s1_host_ip }} sardior.{{ ms_s1_domain }} sardior"
+    insertafter: '^127\.0\.0\.1'
+    state: present
+  tags: [system]
+
+- name: Create journald drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    mode: "0755"
+  tags: [system]
+
+- name: Cap journald log retention
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/size-limit.conf
+    mode: "0644"
+    content: |
+      [Journal]
+      SystemMaxUse=2G
+      SystemKeepFree=50G
+  notify: restart journald
+  tags: [system]
+
+# ===== Remote syslog (forward to cluster Vector -> Loki) ==================
+# rsyslog is installed via ms_s1_packages; journald forwards to it by
+# default on Ubuntu, so it sees every unit's output and ships it onward.
+
+- name: Forward host logs to the cluster syslog aggregator
+  ansible.builtin.copy:
+    dest: /etc/rsyslog.d/60-remote.conf
+    mode: "0644"
+    content: |
+      # Managed by Ansible (ms-s1-configure.yml). Forward all logs to the
+      # in-cluster Vector syslog aggregator. RFC5424 (SyslogProtocol23)
+      # carries a zoned timestamp, so the collector need not infer the
+      # sender's timezone.
+      *.* action(type="omfwd"
+                 target="{{ ms_s1_syslog_remote }}"
+                 port="{{ ms_s1_syslog_port }}"
+                 protocol="udp"
+                 template="RSYSLOG_SyslogProtocol23Format")
+  notify: restart rsyslog
+  tags: [syslog]
+
+# ===== Host sysctls =======================================================
+
+- name: Configure host sysctls
+  ansible.posix.sysctl:
+    name: "{{ item.name }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/99-ollama-tuning.conf
+    reload: true
+    state: present
+  loop: "{{ ms_s1_sysctls }}"
+  loop_control:
+    label: "{{ item.name }}"
+  tags: [sysctl]
+
+- name: Configure hardening sysctls
+  ansible.posix.sysctl:
+    name: "{{ item.name }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/99-hardening.conf
+    reload: true
+    state: present
+  loop: "{{ ms_s1_hardening_sysctls }}"
+  loop_control:
+    label: "{{ item.name }}"
+  tags: [sysctl, hardening]

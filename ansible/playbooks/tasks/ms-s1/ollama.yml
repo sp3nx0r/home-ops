@@ -1,0 +1,225 @@
+---
+# ===== Ollama =============================================================
+
+- name: Check installed Ollama version
+  ansible.builtin.command:
+    cmd: ollama --version
+  register: _ollama_version
+  changed_when: false
+  failed_when: false
+  tags: [ollama]
+
+- name: Download Ollama install script
+  ansible.builtin.get_url:
+    url: https://ollama.com/install.sh
+    dest: /tmp/ollama-install.sh
+    mode: "0755"
+  when: >-
+    _ollama_version.rc != 0 or
+    (ollama_version | regex_replace('^v', '')) not in (_ollama_version.stdout | default(''))
+  tags: [ollama]
+
+- name: Run Ollama install script
+  ansible.builtin.command:
+    cmd: /tmp/ollama-install.sh
+  environment:
+    OLLAMA_VERSION: "{{ ollama_version | regex_replace('^v', '') }}"
+  when: >-
+    _ollama_version.rc != 0 or
+    (ollama_version | regex_replace('^v', '')) not in (_ollama_version.stdout | default(''))
+  timeout: 300
+  changed_when: true
+  notify: restart ollama
+  tags: [ollama]
+
+- name: Create Ollama systemd override directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/ollama.service.d
+    state: directory
+    mode: "0755"
+  tags: [ollama]
+
+- name: Configure Ollama systemd overrides
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/ollama.service.d/override.conf
+    mode: "0644"
+    content: |
+      [Service]
+      Environment="OLLAMA_HOST={{ ollama_host }}:{{ ollama_port }}"
+      Environment="OLLAMA_KEEP_ALIVE={{ ollama_keep_alive }}"
+      Environment="OLLAMA_NUM_PARALLEL={{ ollama_num_parallel }}"
+      Environment="OLLAMA_CONTEXT_LENGTH={{ ollama_context_length }}"
+      Environment="OLLAMA_LOAD_TIMEOUT={{ ollama_load_timeout }}"
+      Environment="OLLAMA_FLASH_ATTENTION={{ ollama_flash_attention }}"
+      Environment="OLLAMA_KV_CACHE_TYPE={{ ollama_kv_cache_type | default('f16') }}"
+      Environment="HSA_ENABLE_SDMA=0"
+      Environment="GPU_MAX_HW_QUEUES={{ ollama_gpu_max_hw_queues | default(4) }}"
+  notify: restart ollama
+  tags: [ollama]
+
+- name: Enable and start Ollama
+  ansible.builtin.systemd:
+    name: ollama
+    enabled: true
+    state: started
+    daemon_reload: true
+  tags: [ollama]
+
+- name: Wait for Ollama to be ready
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ ollama_port }}/"
+    method: GET
+    status_code: 200
+  register: _ollama_health
+  retries: 10
+  delay: 3
+  until: _ollama_health.status == 200
+  tags: [ollama]
+
+- name: Enable and start ollama exporter
+  ansible.builtin.systemd:
+    name: ollama-exporter
+    enabled: true
+    state: started
+    daemon_reload: true
+  tags: [monitoring, ollama]
+
+# ===== Nginx API key proxy (optional) =====================================
+
+- name: Configure nginx Ollama proxy
+  diff: false # content holds a secret
+  ansible.builtin.copy:
+    dest: /etc/nginx/sites-available/ollama
+    owner: root
+    group: root
+    mode: "0640" # holds the API key; nginx reads it as root
+    content: |
+      server {
+          listen {{ ollama_proxy_listen }};
+
+          location / {
+              if ($http_authorization != "Bearer {{ ollama_api_key }}") {
+                  return 401 '{"error": "unauthorized"}';
+              }
+
+              proxy_pass http://127.0.0.1:{{ ollama_port }};
+              proxy_set_header Host 127.0.0.1;
+              proxy_set_header X-Real-IP $remote_addr;
+              proxy_buffering off;
+              proxy_read_timeout 600s;
+              proxy_send_timeout 600s;
+
+              proxy_set_header Connection "";
+              proxy_http_version 1.1;
+              chunked_transfer_encoding on;
+          }
+      }
+
+      server {
+          listen 127.0.0.1:8080;
+          location /stub_status {
+              stub_status;
+          }
+      }
+  when: ollama_nginx_proxy
+  notify: restart nginx
+  tags: [nginx]
+
+- name: Enable Ollama nginx site
+  ansible.builtin.file:
+    src: /etc/nginx/sites-available/ollama
+    dest: /etc/nginx/sites-enabled/ollama
+    state: link
+  when: ollama_nginx_proxy
+  notify: restart nginx
+  tags: [nginx]
+
+- name: Configure additional nginx targets
+  ansible.builtin.copy:
+    dest: "/etc/nginx/sites-available/{{ item.name }}"
+    mode: "0644"
+    content: |
+      {% if item.allowed_host is defined %}
+      server {
+          listen {{ item.listen }} default_server;
+          server_name _;
+          return 444;
+      }
+
+      {% endif %}
+      server {
+          listen {{ item.listen }};
+      {% if item.allowed_host is defined %}
+          server_name {{ item.allowed_host }};
+      {% endif %}
+
+          location / {
+              proxy_pass {{ item.upstream }};
+              proxy_set_header Host $host;
+              proxy_set_header X-Real-IP $remote_addr;
+              proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+              proxy_set_header X-Forwarded-Proto $scheme;
+              proxy_buffering off;
+              proxy_read_timeout 600s;
+              proxy_send_timeout 600s;
+
+              proxy_http_version 1.1;
+              proxy_set_header Upgrade $http_upgrade;
+              proxy_set_header Connection "upgrade";
+          }
+      }
+  loop: "{{ ms_s1_nginx_targets | default([]) }}"
+  notify: restart nginx
+  tags: [nginx]
+
+- name: Enable additional nginx targets
+  ansible.builtin.file:
+    src: "/etc/nginx/sites-available/{{ item.name }}"
+    dest: "/etc/nginx/sites-enabled/{{ item.name }}"
+    state: link
+    force: "{{ ansible_check_mode }}"
+  loop: "{{ ms_s1_nginx_targets | default([]) }}"
+  notify: restart nginx
+  tags: [nginx]
+
+- name: Remove default nginx site
+  ansible.builtin.file:
+    path: /etc/nginx/sites-enabled/default
+    state: absent
+  when: ollama_nginx_proxy
+  notify: restart nginx
+  tags: [nginx]
+
+- name: Enable and start nginx
+  ansible.builtin.systemd:
+    name: nginx
+    enabled: true
+    state: started
+  when: ollama_nginx_proxy
+  tags: [nginx]
+
+# ===== Model pulls ========================================================
+
+- name: Pull Speaches whisper model
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ speaches_port }}/v1/models/{{ speaches_model }}"
+    method: POST
+    status_code: [200]
+    timeout: 600
+  register: _speaches_model_pull
+  changed_when: "'downloaded' in (_speaches_model_pull.content | default(''))"
+  when: stt_backend == 'speaches'
+  tags: [stt, speaches, models]
+
+- name: Pull Ollama models
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ ollama_port }}/api/pull"
+    method: POST
+    body_format: json
+    body:
+      name: "{{ item }}"
+    timeout: 1800
+  loop: "{{ ollama_models }}"
+  register: _model_pull
+  changed_when: true
+  tags: [models]

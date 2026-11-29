@@ -1,0 +1,218 @@
+---
+# ===== GRUB — PCIe ASPM off + amdgpu GTT sizing ==========================
+
+- name: Configure GRUB cmdline
+  ansible.builtin.lineinfile:
+    path: /etc/default/grub
+    regexp: "^GRUB_CMDLINE_LINUX_DEFAULT="
+    line: 'GRUB_CMDLINE_LINUX_DEFAULT="{{ ms_s1_grub_cmdline }}"'
+  notify: update grub
+  tags: [grub]
+
+# ===== GPU — ROCm =========================================================
+# Ubuntu 26.04 ships ROCm in official repos. Just install and verify.
+
+- name: Ensure current user is in render and video groups
+  ansible.builtin.user:
+    name: "{{ ansible_user }}"
+    groups:
+      - render
+      - video
+    append: true
+  tags: [gpu]
+
+- name: Verify AMD GPU is accessible
+  ansible.builtin.command:
+    cmd: ls /dev/kfd
+  register: _kfd_check
+  changed_when: false
+  failed_when: _kfd_check.rc != 0
+  tags: [gpu]
+
+# ===== Network — SFP+ (Mellanox ConnectX-3) ================================
+
+- name: Configure netplan for SFP+ interface
+  ansible.builtin.copy:
+    dest: /etc/netplan/10-sfp.yaml
+    mode: "0600"
+    content: |
+      network:
+        version: 2
+        ethernets:
+          {{ ms_s1_sfp_interface }}:
+            addresses:
+              - {{ ms_s1_host_ip }}/24
+            routes:
+              - to: default
+                via: {{ ms_s1_gateway }}
+            nameservers:
+              addresses:
+                - {{ ms_s1_dns }}
+              search:
+                - {{ ms_s1_domain }}
+            match:
+              macaddress: "{{ ms_s1_sfp_mac }}"
+            set-name: {{ ms_s1_sfp_interface }}
+  notify: apply netplan
+  tags: [network]
+
+- name: Remove installer netplan config
+  ansible.builtin.file:
+    path: /etc/netplan/00-installer-config.yaml
+    state: absent
+  notify: apply netplan
+  tags: [network]
+
+# ===== PCIe NIC recovery service ==========================================
+
+- name: Install PCIe NIC recovery script
+  ansible.builtin.copy:
+    dest: /usr/local/bin/pcie-nic-recovery.sh
+    mode: "0755"
+    content: |
+      #!/bin/bash
+      LOG_TAG="pcie-nic-recovery"
+
+      if lspci -d {{ ms_s1_realtek_pci_id }} | grep -q Realtek; then
+          logger -t $LOG_TAG "Realtek NICs detected, no recovery needed"
+          exit 0
+      fi
+
+      logger -t $LOG_TAG "Realtek NICs NOT found, attempting PCIe bridge reset..."
+
+      for BRIDGE in {{ ms_s1_realtek_bridge_addrs | join(' ') }}; do
+          if [ -e /sys/bus/pci/devices/$BRIDGE ]; then
+              logger -t $LOG_TAG "Resetting bridge $BRIDGE"
+              echo 1 > /sys/bus/pci/devices/$BRIDGE/reset 2>/dev/null || \
+              setpci -s $BRIDGE BRIDGE_CONTROL.w=0x40:0x40 2>/dev/null
+              sleep 0.5
+              setpci -s $BRIDGE BRIDGE_CONTROL.w=0x00:0x40 2>/dev/null
+              sleep 0.5
+          fi
+      done
+
+      sleep 1
+      logger -t $LOG_TAG "Rescanning PCI bus..."
+      echo 1 > /sys/bus/pci/rescan
+      sleep 2
+
+      if lspci -d {{ ms_s1_realtek_pci_id }} | grep -q Realtek; then
+          logger -t $LOG_TAG "SUCCESS: Realtek NICs recovered after bridge reset"
+          systemctl restart networking 2>/dev/null || true
+      else
+          logger -t $LOG_TAG "FAILED: Realtek NICs still not present after reset"
+          for BRIDGE in {{ ms_s1_realtek_bridge_addrs | join(' ') }}; do
+              echo 1 > /sys/bus/pci/devices/$BRIDGE/remove 2>/dev/null
+          done
+          sleep 1
+          echo 1 > /sys/bus/pci/rescan
+          sleep 2
+          if lspci -d {{ ms_s1_realtek_pci_id }} | grep -q Realtek; then
+              logger -t $LOG_TAG "SUCCESS: Realtek NICs recovered after bridge remove+rescan"
+              systemctl restart networking 2>/dev/null || true
+          else
+              logger -t $LOG_TAG "FAILED: Realtek NICs could not be recovered. Full power cycle needed."
+          fi
+      fi
+  tags: [nic-recovery]
+
+- name: Install PCIe NIC recovery systemd service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/pcie-nic-recovery.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=PCIe NIC recovery after dirty shutdown
+      DefaultDependencies=no
+      Before=network-pre.target systemd-networkd.service networking.service
+      After=systemd-modules-load.service
+      Wants=network-pre.target
+
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/bin/pcie-nic-recovery.sh
+      RemainAfterExit=yes
+      TimeoutStartSec=30
+
+      [Install]
+      WantedBy=sysinit.target
+  register: _nic_recovery_service
+  tags: [nic-recovery]
+
+- name: Enable PCIe NIC recovery service
+  ansible.builtin.systemd:
+    name: pcie-nic-recovery.service
+    enabled: true
+    daemon_reload: "{{ _nic_recovery_service.changed }}"
+  tags: [nic-recovery]
+
+# ===== Hardware watchdog (SP5100 TCO) =====================================
+
+- name: Load SP5100 TCO watchdog module
+  community.general.modprobe:
+    name: sp5100_tco
+    state: present
+  tags: [watchdog]
+
+- name: Ensure SP5100 TCO loads at boot
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/sp5100-tco.conf
+    content: |
+      sp5100_tco
+    mode: "0644"
+  tags: [watchdog]
+
+- name: Create systemd drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system.conf.d
+    state: directory
+    mode: "0755"
+  tags: [watchdog]
+
+- name: Configure systemd hardware watchdog
+  ansible.builtin.copy:
+    dest: /etc/systemd/system.conf.d/watchdog.conf
+    content: |
+      [Manager]
+      RuntimeWatchdogSec=30
+      RuntimeWatchdogPreSec=15
+      RebootWatchdogSec=10min
+      WatchdogDevice=/dev/watchdog0
+    mode: "0644"
+  tags: [watchdog]
+
+# ===== NUT client (UPS shutdown) ============================================
+
+- name: Configure NUT mode
+  ansible.builtin.copy:
+    dest: /etc/nut/nut.conf
+    content: |
+      MODE=netclient
+    mode: "0644"
+  notify: restart nut-client
+  tags: [nut]
+
+- name: Configure NUT upsmon
+  diff: false # content holds a secret
+  ansible.builtin.copy:
+    dest: /etc/nut/upsmon.conf
+    content: |
+      MONITOR {{ nut_ups_name }}@{{ nut_server_host }} 1 {{ nut_monitor_user }} {{ nut_monitor_password }} secondary
+      SHUTDOWNCMD "/sbin/shutdown -h now"
+      POLLFREQ 5
+      POLLFREQALERT 2
+      HOSTSYNC 15
+      DEADTIME 25
+      FINALDELAY 5
+    mode: "0640"
+    owner: root
+    group: nut
+  notify: restart nut-client
+  tags: [nut]
+
+- name: Enable and start NUT client
+  ansible.builtin.systemd:
+    name: nut-client
+    enabled: true
+    state: started
+  tags: [nut]

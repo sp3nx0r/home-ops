@@ -1,0 +1,45 @@
+---
+# ===== Validation =========================================================
+
+- name: Verify Ollama API responds
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ ollama_port }}/api/tags"
+    method: GET
+    status_code: 200
+  register: _ollama_tags
+  changed_when: false
+  tags: [validate]
+
+- name: Verify GPU is detected by Ollama
+  ansible.builtin.command:
+    cmd: ollama ps
+  register: _ollama_ps
+  changed_when: false
+  tags: [validate]
+
+- name: Verify Bun is installed
+  ansible.builtin.command:
+    cmd: /usr/local/bin/bun --version
+  register: _bun_version
+  changed_when: false
+  tags: [validate, bun]
+
+- name: Print summary
+  vars:
+    _summary:
+      - "Host:          {{ ms_s1_host_ip }} (sardior.{{ ms_s1_domain }})"
+      - "OS:            Ubuntu 26.04 LTS"
+      - "Bun:           {{ _bun_version.stdout | default('not validated') }}"
+      - "GPU:           AMD Radeon 8060S (ROCm + Vulkan)"
+      - "Ollama:        http://{{ ms_s1_host_ip }}:{{ ollama_port }}{{ ' | proxy: http://' + ollama_proxy_listen if ollama_nginx_proxy else '' }}"
+      - "Models:        {{ ollama_models | join(', ') }}"
+      - "llama-swap:    http://{{ llama_swap_proxy_listen }} ({{ llama_swap_models.keys() | join(', ') }})"
+      - "STT backend:   {{ stt_backend }}"
+      - "STT endpoint:  {{ 'http://' + stt_proxy_listen if stt_nginx_proxy else 'http://127.0.0.1:' + stt_local_port | string }}"
+      - "Exporters:     node(:{{ node_exporter_port }}) ollama(:{{ ollama_exporter_port }}) stt(:{{ stt_exporter_port }})"
+      - "               nginx(:{{ nginx_exporter_port }}) llama-swap({{ llama_swap_metrics_listen }})"
+      - "NUT:           {{ nut_ups_name }}@{{ nut_server_host }} (secondary)"
+      - "Watchdog:      SP5100 TCO (30s)"
+  ansible.builtin.debug:
+    msg: "{{ _summary }}"
+  tags: [validate]

@@ -1,0 +1,174 @@
+---
+# ===== Node exporter (host metrics) ========================================
+
+- name: Check node exporter version
+  ansible.builtin.command:
+    cmd: /usr/local/bin/node_exporter --version
+  register: _node_exporter_version
+  changed_when: false
+  failed_when: false
+  tags: [monitoring]
+
+- name: Download node exporter
+  vars:
+    _base: "https://github.com/prometheus/node_exporter/releases/download"
+    _file: "node_exporter-{{ node_exporter_version[1:] }}.linux-amd64.tar.gz"
+  ansible.builtin.unarchive:
+    src: "{{ _base }}/{{ node_exporter_version }}/{{ _file }}"
+    dest: /usr/local/bin
+    remote_src: true
+    include:
+      - "node_exporter-{{ node_exporter_version[1:] }}.linux-amd64/node_exporter"
+    extra_opts:
+      - --strip-components=1
+    mode: "0755"
+  when: >-
+    _node_exporter_version.rc != 0 or
+    node_exporter_version[1:] not in (_node_exporter_version.stdout | default(''))
+  notify: restart node-exporter
+  tags: [monitoring]
+
+- name: Create node exporter systemd service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/node-exporter.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Prometheus Node Exporter
+      After=network.target
+
+      [Service]
+      Type=simple
+      ExecStart=/usr/local/bin/node_exporter \
+        --web.listen-address=:{{ node_exporter_port }}
+      Restart=always
+      RestartSec=10
+
+      [Install]
+      WantedBy=multi-user.target
+  notify: restart node-exporter
+  tags: [monitoring]
+
+- name: Enable and start node exporter
+  ansible.builtin.systemd:
+    name: node-exporter
+    enabled: true
+    state: started
+    daemon_reload: true
+  tags: [monitoring]
+
+# ===== Ollama exporter (model/VRAM metrics) ===============================
+# Pure Python, no external deps — queries /api/ps + /api/tags
+# Based on github.com/akshaypgore/llm-ansible
+
+- name: Ensure ollama system user exists
+  ansible.builtin.user:
+    name: "{{ ollama_exporter_user }}"
+    system: true
+    create_home: true
+    home: /home/ollama
+    shell: /usr/sbin/nologin
+  tags: [monitoring, ollama]
+
+- name: Create ollama exporter directory
+  ansible.builtin.file:
+    path: "{{ ollama_exporter_path }}"
+    state: directory
+    owner: "{{ ollama_exporter_user }}"
+    group: "{{ ollama_exporter_user }}"
+    mode: "0755"
+  tags: [monitoring]
+
+- name: Deploy ollama exporter script
+  ansible.builtin.template:
+    src: ollama-exporter/ollama_exporter.py.j2
+    dest: "{{ ollama_exporter_path }}/ollama_exporter.py"
+    owner: "{{ ollama_exporter_user }}"
+    group: "{{ ollama_exporter_user }}"
+    mode: "0755"
+  notify: restart ollama-exporter
+  tags: [monitoring]
+
+- name: Deploy ollama exporter systemd service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/ollama-exporter.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Ollama Prometheus Exporter
+      After=network.target ollama.service
+      Wants=ollama.service
+
+      [Service]
+      Type=simple
+      User={{ ollama_exporter_user }}
+      ExecStart=/usr/bin/python3 {{ ollama_exporter_path }}/ollama_exporter.py
+      Restart=always
+      RestartSec=10
+      StandardOutput=journal
+      StandardError=journal
+
+      [Install]
+      WantedBy=multi-user.target
+  notify: restart ollama-exporter
+  tags: [monitoring]
+
+# ===== Nginx exporter (request metrics) ====================================
+
+- name: Check nginx exporter version
+  ansible.builtin.command:
+    cmd: /usr/local/bin/nginx-prometheus-exporter --version
+  register: _nginx_exporter_version
+  ignore_errors: true
+  changed_when: false
+  tags: [monitoring]
+
+- name: Download nginx-prometheus-exporter # noqa: yaml[line-length]
+  vars:
+    _base: "https://github.com/nginxinc/nginx-prometheus-exporter/releases/download"
+    _file: "nginx-prometheus-exporter_{{ nginx_exporter_version[1:] }}_linux_amd64.tar.gz"
+  ansible.builtin.unarchive:
+    src: "{{ _base }}/{{ nginx_exporter_version }}/{{ _file }}"
+    dest: /usr/local/bin
+    remote_src: true
+    include:
+      - nginx-prometheus-exporter
+    mode: "0755"
+  when: >-
+    _nginx_exporter_version.rc != 0 or
+    nginx_exporter_version[1:] not in (_nginx_exporter_version.stdout | default(''))
+  notify: restart nginx-exporter
+  tags: [monitoring]
+
+- name: Create nginx exporter systemd service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/nginx-prometheus-exporter.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=NGINX Prometheus Exporter
+      After=network.target nginx.service
+      Wants=nginx.service
+
+      [Service]
+      Type=simple
+      ExecStart=/usr/local/bin/nginx-prometheus-exporter \
+        --nginx.scrape-uri=http://127.0.0.1:8080/stub_status \
+        --web.listen-address=:{{ nginx_exporter_port }}
+      Restart=always
+      RestartSec=10
+      StandardOutput=journal
+      StandardError=journal
+
+      [Install]
+      WantedBy=multi-user.target
+  notify: restart nginx-exporter
+  tags: [monitoring]
+
+- name: Enable and start nginx exporter
+  ansible.builtin.systemd:
+    name: nginx-prometheus-exporter
+    enabled: true
+    state: started
+    daemon_reload: true
+  tags: [monitoring]

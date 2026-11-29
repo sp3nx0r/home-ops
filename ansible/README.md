@@ -277,12 +277,13 @@ ansible/
 ├── playbooks/
 │   ├── truenas-configure.yml            # TrueNAS: play + imports of tasks/truenas/ in run order
 │   ├── truenas-unlock.yml               # Unlock datasets, start NFS/iSCSI (firewall-guarded)
-│   ├── ms-s1-configure.yml              # sardior: main play + llama-swap play
+│   ├── ms-s1-configure.yml              # sardior: main + llama-swap plays, importing tasks/ms-s1/
 │   ├── iscsi-restart-pods.yml           # Drain/restore iSCSI workloads around NAS maintenance
 │   ├── volsync-*.yml                    # VolSync source reset and cache scrub
 │   ├── backblaze-*.yml                  # B2 buckets, prefix delete, version purge
 │   ├── tasks/
-│   │   └── truenas/                     # base, access, iscsi, storage, maintenance, tls, backup, ups
+│   │   ├── truenas/                     # base, access, iscsi, storage, maintenance, tls, backup, ups
+│   │   └── ms-s1/                       # os, hardware, ollama, stt, dnd-game, monitoring, validate, llama-swap
 │   └── templates/                       # Exporter scripts deployed to sardior
 └── README.md
 ```
