@@ -1,0 +1,49 @@
+---
+# ----- UPS / NUT --------------------------------------------------------
+
+- name: Get current UPS config
+  ansible.builtin.command:
+    cmd: midclt call ups.config
+  register: _ups_config
+  changed_when: false
+  check_mode: false
+  no_log: true
+  tags: [ups]
+
+- name: Build UPS config payload
+  ansible.builtin.set_fact:
+    _ups_payload:
+      mode: "{{ truenas_ups.mode }}"
+      identifier: "{{ truenas_ups.identifier }}"
+      driver: "{{ truenas_ups.driver }}"
+      port: "{{ truenas_ups.port }}"
+      monuser: "{{ truenas_ups.monuser }}"
+      monpwd: "{{ truenas_ups.monpwd }}"
+      shutdown: "{{ truenas_ups.shutdown }}"
+      powerdown: "{{ truenas_ups.powerdown }}"
+      rmonitor: "{{ truenas_ups.rmonitor }}"
+      remoteport: "{{ truenas_ups.remoteport }}"
+      hostsync: "{{ truenas_ups.hostsync }}"
+      shutdowntimer: "{{ truenas_ups.shutdowntimer }}"
+      nocommwarntime: "{{ truenas_ups.nocommwarntime }}"
+  no_log: true
+  tags: [ups]
+
+- name: Configure UPS service (NUT server) # noqa: literal-compare
+  ansible.builtin.command:
+    argv: [midclt, call, ups.update, "{{ _ups_payload | to_json }}"]
+  when: >-
+    (_ups_config.stdout | from_json).driver != truenas_ups.driver or
+    (_ups_config.stdout | from_json).mode != truenas_ups.mode or
+    (_ups_config.stdout | from_json).identifier != truenas_ups.identifier or
+    (_ups_config.stdout | from_json).rmonitor != truenas_ups.rmonitor
+  changed_when: true
+  no_log: true
+  tags: [ups]
+
+- name: Enable and start UPS service
+  arensb.truenas.service:
+    name: ups
+    enabled: true
+    state: started
+  tags: [ups]

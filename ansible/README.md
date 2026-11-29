@@ -268,17 +268,21 @@ ansible/
 ├── ansible.cfg                          # Ansible settings + SOPS integration
 ├── requirements.yml                     # Collection deps
 ├── inventory/
-│   ├── hosts.yml                        # Inventory (hl8 + backblaze localhost)
+│   ├── hosts.yml                        # Inventory (hl8, sardior, backblaze localhost)
 │   ├── host_vars/
-│   │   └── hl8/
-│   │       ├── vars.yml                 # TrueNAS configuration variables
-│   │       └── secrets.sops.yml         # Encrypted TrueNAS secrets (age/SOPS)
+│   │   ├── hl8/                         # TrueNAS vars + secrets.sops.yml
+│   │   └── sardior/                     # MS-S1 inference server vars + secrets.sops.yml
 │   └── group_vars/
-│       └── backblaze/
-│           ├── vars.yml                 # B2 bucket config (name, lifecycle, etc.)
-│           └── secrets.sops.yml         # Encrypted B2 credentials (age/SOPS)
+│       └── backblaze/                   # B2 bucket config + secrets.sops.yml
 ├── playbooks/
-│   ├── truenas-configure.yml            # TrueNAS playbook
-│   └── backblaze-configure.yml          # Backblaze B2 playbook
+│   ├── truenas-configure.yml            # TrueNAS: play + imports of tasks/truenas/ in run order
+│   ├── truenas-unlock.yml               # Unlock datasets, start NFS/iSCSI (firewall-guarded)
+│   ├── ms-s1-configure.yml              # sardior: main play + llama-swap play
+│   ├── iscsi-restart-pods.yml           # Drain/restore iSCSI workloads around NAS maintenance
+│   ├── volsync-*.yml                    # VolSync source reset and cache scrub
+│   ├── backblaze-*.yml                  # B2 buckets, prefix delete, version purge
+│   ├── tasks/
+│   │   └── truenas/                     # base, access, iscsi, storage, maintenance, tls, backup, ups
+│   └── templates/                       # Exporter scripts deployed to sardior
 └── README.md
 ```

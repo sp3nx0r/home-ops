@@ -1,0 +1,256 @@
+---
+# ----- System -----------------------------------------------------------
+
+- name: Set hostname
+  arensb.truenas.hostname:
+    name: "{{ truenas_hostname }}"
+  tags: [system]
+
+- name: Get current network config
+  ansible.builtin.command:
+    cmd: midclt call network.configuration.config
+  register: _network_config
+  changed_when: false
+  check_mode: false
+  tags: [system, network]
+
+- name: Set domain # noqa: literal-compare
+  ansible.builtin.command:
+    cmd: 'midclt call network.configuration.update ''{"domain": "{{ truenas_domain }}"}'''
+  when: (_network_config.stdout | from_json).domain != truenas_domain
+  changed_when: true
+  tags: [system]
+
+# ----- Network ----------------------------------------------------------
+
+- name: Set default gateway and nameservers # noqa: literal-compare
+  ansible.builtin.command:
+    argv: [midclt, call, network.configuration.update, "{{ _payload | to_json }}"]
+  vars:
+    _payload:
+      ipv4gateway: "{{ truenas_ipv4_gateway }}"
+      nameserver1: "{{ truenas_nameservers[0] }}"
+      nameserver2: "{{ truenas_nameservers[1] | default('') }}"
+      nameserver3: "{{ truenas_nameservers[2] | default('') }}"
+  when: >-
+    (_network_config.stdout | from_json).ipv4gateway != truenas_ipv4_gateway
+    or (_network_config.stdout | from_json).nameserver1 != truenas_nameservers[0]
+  changed_when: true
+  tags: [network]
+
+- name: Get current interface config
+  ansible.builtin.command:
+    argv:
+      - midclt
+      - call
+      - interface.query
+      - "{{ [['name', '=', truenas_interface]] | to_json }}"
+  register: _iface_query
+  changed_when: false
+  check_mode: false
+  tags: [network]
+
+- name: Set interface static address fact
+  ansible.builtin.set_fact:
+    _iface: "{{ _iface_query.stdout | from_json | first }}"
+    _iface_aliases:
+      [
+        {
+          type: INET,
+          address: "{{ truenas_ipv4_address }}",
+          netmask: "{{ truenas_ipv4_netmask | int }}",
+        },
+      ]
+  tags: [network]
+
+# Interface changes go through TrueNAS's commit/checkin: if the check-in
+# below (over a fresh SSH connection) doesn't arrive in 60s, it rolls back.
+- name: Apply static address
+  when: >-
+    _iface.ipv4_dhcp
+    or (_iface.aliases | map(attribute='address') | list) != [truenas_ipv4_address]
+  tags: [network]
+  block:
+    - name: Stage static address on the interface
+      ansible.builtin.command:
+        argv:
+          - midclt
+          - call
+          - interface.update
+          - "{{ truenas_interface }}"
+          - "{{ {'ipv4_dhcp': false, 'aliases': _iface_aliases} | to_json }}"
+      changed_when: true
+
+    - name: Commit interface changes with automatic rollback
+      ansible.builtin.command:
+        argv: [midclt, call, interface.commit, '{"rollback": true, "checkin_timeout": 60}']
+      changed_when: true
+
+    - name: Reconnect to prove the NAS is still reachable
+      ansible.builtin.meta: reset_connection
+
+    - name: Check in to keep the interface changes
+      ansible.builtin.command:
+        cmd: midclt call interface.checkin
+      changed_when: true
+
+- name: Get current system general config
+  ansible.builtin.command:
+    cmd: midclt call system.general.config
+  register: _system_general
+  changed_when: false
+  check_mode: false
+  tags: [system]
+
+- name: Set timezone # noqa: literal-compare
+  ansible.builtin.command:
+    cmd: 'midclt call system.general.update ''{"timezone": "{{ truenas_timezone }}"}'''
+  when: (_system_general.stdout | from_json).timezone != truenas_timezone
+  changed_when: true
+  tags: [system]
+
+- name: Enable console messages
+  ansible.builtin.command:
+    cmd: 'midclt call system.general.update ''{"ui_consolemsg": true}'''
+  when: not (_system_general.stdout | from_json).ui_consolemsg | default(false)
+  changed_when: true
+  tags: [system]
+
+- name: Disable usage collection
+  ansible.builtin.command:
+    cmd: 'midclt call system.general.update ''{"usage_collection": false}'''
+  when: (_system_general.stdout | from_json).usage_collection | default(true)
+  changed_when: true
+  tags: [system]
+
+- name: Enable HTTP to HTTPS redirect
+  ansible.builtin.command:
+    cmd: 'midclt call system.general.update ''{"ui_httpsredirect": true}'''
+  when: not (_system_general.stdout | from_json).ui_httpsredirect | default(false)
+  changed_when: true
+  notify: Restart web UI
+  tags: [system]
+
+- name: Restrict TLS to 1.3 only
+  ansible.builtin.command:
+    cmd: 'midclt call system.general.update ''{"ui_httpsprotocols": ["TLSv1.3"]}'''
+  when: (_system_general.stdout | from_json).ui_httpsprotocols != ["TLSv1.3"]
+  changed_when: true
+  notify: Restart web UI
+  tags: [system]
+
+- name: Get current system advanced config
+  ansible.builtin.command:
+    cmd: midclt call system.advanced.config
+  register: _system_advanced
+  changed_when: false
+  check_mode: false
+  tags: [system]
+
+- name: Require password on text console
+  ansible.builtin.command:
+    cmd: 'midclt call system.advanced.update ''{"consolemenu": false}'''
+  when: (_system_advanced.stdout | from_json).consolemenu | default(true)
+  changed_when: true
+  tags: [system]
+
+# ----- Syslog (TrueNAS 25.10+) --------------------------------------------
+
+- name: Get current syslog config
+  ansible.builtin.command:
+    cmd: midclt call system.advanced.config
+  register: _syslog_config
+  changed_when: false
+  check_mode: false
+  tags: [syslog]
+
+- name: Configure remote syslog
+  ansible.builtin.command:
+    cmd: >-
+      midclt call system.advanced.update '{{ _payload | to_json }}'
+  vars:
+    _current_servers: "{{ (_syslog_config.stdout | from_json).syslogservers | default([]) }}"
+    _desired_syslog_remote: "{{ truenas_syslog_remote }}"
+    _desired_syslog_transport: "{{ truenas_syslog_transport }}"
+    _desired_servers:
+      - host: "{{ _desired_syslog_remote }}"
+        transport: "{{ _desired_syslog_transport }}"
+    _payload:
+      sysloglevel: "{{ truenas_syslog_level }}"
+      syslogservers: "{{ _desired_servers }}"
+  when: >-
+    _current_servers | length == 0 or
+    _current_servers[0].host | default('') != _desired_syslog_remote or
+    _current_servers[0].transport | default('') != _desired_syslog_transport
+  changed_when: true
+  tags: [syslog]
+
+# ----- NTP ---------------------------------------------------------------
+
+- name: Query existing NTP servers
+  ansible.builtin.command:
+    cmd: midclt call system.ntpserver.query
+  register: _ntp_servers
+  changed_when: false
+  check_mode: false
+  tags: [ntp]
+
+- name: Remove existing NTP servers
+  ansible.builtin.command:
+    cmd: "midclt call system.ntpserver.delete {{ item.id }}"
+  loop: "{{ _ntp_servers.stdout | from_json }}"
+  loop_control:
+    label: "{{ item.address }}"
+  when: item.address not in (truenas_ntp_servers | map(attribute='address') | list)
+  changed_when: true
+  tags: [ntp]
+
+- name: Add NTP servers
+  ansible.builtin.command:
+    cmd: >-
+      midclt call system.ntpserver.create
+      '{"address": "{{ item.address }}", "prefer": {{ item.prefer | default(false) | lower }}, "iburst": true, "force": true}'
+  loop: "{{ truenas_ntp_servers }}"
+  loop_control:
+    label: "{{ item.address }}"
+  when: item.address not in (_ntp_servers.stdout | from_json | map(attribute='address') | list)
+  changed_when: true
+  tags: [ntp]
+
+# ----- Sysctl Tunables ---------------------------------------------------
+
+- name: Query existing tunables
+  ansible.builtin.command:
+    cmd: midclt call tunable.query
+  register: _tunables
+  changed_when: false
+  check_mode: false
+  tags: [sysctl]
+
+- name: Create sysctl tunables
+  ansible.builtin.command:
+    cmd: >-
+      midclt call tunable.create
+      '{"var": "{{ item.var }}", "value": "{{ item.value }}", "type": "SYSCTL", "comment": "{{ item.comment | default('') }}", "enabled": true}'
+  loop: "{{ truenas_sysctls }}"
+  loop_control:
+    label: "{{ item.var }}"
+  when: item.var not in (_tunables.stdout | from_json | map(attribute='var') | list)
+  changed_when: true
+  tags: [sysctl]
+
+- name: Update changed sysctl tunables
+  ansible.builtin.command:
+    cmd: >-
+      midclt call tunable.update {{ _existing.id }}
+      '{"value": "{{ item.value }}", "comment": "{{ item.comment | default('') }}", "enabled": true}'
+  vars:
+    _existing: "{{ (_tunables.stdout | from_json | selectattr('var', 'equalto', item.var) | first) }}"
+  loop: "{{ truenas_sysctls }}"
+  loop_control:
+    label: "{{ item.var }}"
+  when:
+    - item.var in (_tunables.stdout | from_json | map(attribute='var') | list)
+    - _existing.value != item.value
+  changed_when: true
+  tags: [sysctl]

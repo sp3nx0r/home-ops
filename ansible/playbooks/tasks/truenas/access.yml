@@ -1,0 +1,122 @@
+---
+# ----- Users ------------------------------------------------------------
+# The arensb.truenas.user module sends password='' on update, which
+# TrueNAS 25.x rejects. Use midclt directly instead.
+
+- name: Query existing users
+  ansible.builtin.command:
+    cmd: midclt call user.query
+  register: _users
+  changed_when: false
+  check_mode: false
+  tags: [users]
+
+- name: Create users
+  ansible.builtin.command:
+    argv: [midclt, call, user.create, "{{ _payload | to_json }}"]
+  vars:
+    _payload: >-
+      {{
+        {
+          "username": item.name,
+          "full_name": item.comment | default(""),
+          "email": item.email | default(None),
+          "password": item.password | default(omit),
+          "password_disabled": item.password_disabled | default(false),
+          "shell": item.shell | default("/usr/sbin/nologin"),
+          "home": item.home | default("/var/empty"),
+          "smb": item.smb | default(false),
+          "group_create": item.create_group | default(false),
+          "sudo_commands_nopasswd": item.sudo_commands_nopasswd | default([]),
+          "sshpubkey": item.ssh_authorized_keys | default([]) | join("\n"),
+        }
+      }}
+  loop: "{{ truenas_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: item.name not in (_users.stdout | from_json | map(attribute='username') | list)
+  changed_when: true
+  no_log: true
+  tags: [users]
+
+- name: Update existing users
+  ansible.builtin.command:
+    cmd: >-
+      midclt call user.update {{ _uid }} '{{ _payload | to_json }}'
+  vars:
+    _existing: "{{ (_users.stdout | from_json | selectattr('username', 'equalto', item.name) | first) }}"
+    _uid: "{{ _existing.id }}"
+    _payload: >-
+      {{
+        {
+          "full_name": item.comment | default(""),
+          "email": item.email | default(None),
+          "password_disabled": item.password_disabled | default(false),
+          "shell": item.shell | default("/usr/sbin/nologin"),
+          "smb": item.smb | default(false),
+          "sudo_commands_nopasswd": item.sudo_commands_nopasswd | default([]),
+          "sshpubkey": item.ssh_authorized_keys | default([]) | join("\n"),
+        }
+      }}
+  loop: "{{ truenas_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: item.name in (_users.stdout | from_json | map(attribute='username') | list)
+  changed_when: true
+  tags: [users]
+
+- name: Resolve auxiliary group IDs for users
+  ansible.builtin.command:
+    cmd: 'midclt call group.query ''[["group", "=", "{{ item.1 }}"]]'''
+  register: _aux_groups
+  loop: "{{ truenas_users | subelements('groups', skip_missing=True) }}"
+  loop_control:
+    label: "{{ item.0.name }} → {{ item.1 }}"
+  changed_when: false
+  check_mode: false
+  tags: [users]
+
+- name: Add users to auxiliary groups
+  ansible.builtin.command:
+    cmd: >-
+      midclt call user.update {{ _uid }}
+      '{"groups": {{ _group_ids | to_json }}}'
+  vars:
+    _existing: "{{ (_users.stdout | from_json | selectattr('username', 'equalto', item.name) | first) }}"
+    _uid: "{{ _existing.id }}"
+    _matched: "{{ _aux_groups.results | selectattr('item.0.name', 'equalto', item.name) }}"
+    _wanted_groups: "{{ _matched | map(attribute='stdout') | map('from_json') | map('first') | map(attribute='id') | list }}"
+    _current_groups: "{{ _existing.groups | default([]) }}"
+    _group_ids: "{{ (_current_groups + _wanted_groups) | unique }}"
+  loop: "{{ truenas_users | selectattr('groups', 'defined') | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: _wanted_groups | difference(_current_groups) | length > 0
+  changed_when: true
+  tags: [users]
+
+# ----- Services ---------------------------------------------------------
+
+# NFS and iSCSI stay off at boot: their datasets are encrypted and locked
+# until `just ansible nas-unlock`, which starts them. Starting earlier
+# exposes missing exports/LUNs to clients, which fail instead of waiting.
+- name: Start NFS service (no autostart; nas-unlock starts it)
+  arensb.truenas.service:
+    name: nfs
+    enabled: false
+    state: started
+  tags: [services]
+
+- name: Enable and start SSH service
+  arensb.truenas.service:
+    name: ssh
+    enabled: true
+    state: started
+  tags: [services]
+
+- name: Start iSCSI service (no autostart; nas-unlock starts it)
+  arensb.truenas.service:
+    name: iscsitarget
+    enabled: false
+    state: started
+  tags: [services, iscsi]

@@ -1,0 +1,273 @@
+---
+# ----- iSCSI Configuration ------------------------------------------------
+
+- name: Query existing iSCSI portals
+  ansible.builtin.command:
+    cmd: midclt call iscsi.portal.query
+  register: _iscsi_portals
+  changed_when: false
+  check_mode: false
+  tags: [iscsi]
+
+- name: Create iSCSI portal
+  ansible.builtin.command:
+    cmd: >-
+      midclt call iscsi.portal.create
+      '{"listen": [{"ip": "{{ truenas_iscsi_portal_listen }}"}]}'
+  register: _iscsi_portal_create
+  when: (_iscsi_portals.stdout | from_json | length) == 0
+  changed_when: true
+  tags: [iscsi]
+
+- name: Set iSCSI portal listen address
+  ansible.builtin.command:
+    argv:
+      - midclt
+      - call
+      - iscsi.portal.update
+      - "{{ (_iscsi_portals.stdout | from_json | first).id }}"
+      - "{{ {'listen': [{'ip': truenas_iscsi_portal_listen}]} | to_json }}"
+  when:
+    - _iscsi_portal_create is not changed
+    - >-
+      (_iscsi_portals.stdout | from_json | first).listen | map(attribute='ip') | list
+      != [truenas_iscsi_portal_listen]
+  changed_when: true
+  tags: [iscsi]
+
+# TrueNAS has no input firewall. Our own nft table (separate from Docker's)
+# lets only the k8s nodes reach iSCSI; an init script reapplies it at boot.
+- name: Require a non-empty iSCSI allow-list
+  ansible.builtin.assert:
+    that: truenas_iscsi_allowed_hosts | length > 0
+    fail_msg: "truenas_iscsi_allowed_hosts is empty; refusing to build an iSCSI firewall that admits nobody"
+    quiet: true
+  tags: [iscsi, firewall]
+
+- name: Build iSCSI firewall command
+  ansible.builtin.set_fact:
+    _iscsi_fw_command: >-
+      /usr/sbin/nft 'add table inet homelab; flush table inet homelab;
+      add chain inet homelab input { type filter hook input priority filter; policy accept; };
+      add rule inet homelab input tcp dport 3260 iifname "lo" accept;
+      add rule inet homelab input tcp dport 3260 ip saddr { {{ truenas_iscsi_allowed_hosts | join(', ') }} } accept;
+      add rule inet homelab input tcp dport 3260 drop'
+  tags: [iscsi, firewall]
+
+- name: Query init scripts
+  ansible.builtin.command:
+    cmd: midclt call initshutdownscript.query
+  register: _init_scripts
+  changed_when: false
+  check_mode: false
+  tags: [iscsi, firewall]
+
+- name: Set iSCSI firewall init script fact
+  ansible.builtin.set_fact:
+    _iscsi_fw_script: >-
+      {{ _init_scripts.stdout | from_json
+         | selectattr('comment', 'equalto', 'homelab: iSCSI firewall') | first | default({}) }}
+    _iscsi_fw_payload:
+      type: COMMAND
+      command: "{{ _iscsi_fw_command }}"
+      when: POSTINIT
+      enabled: true
+      timeout: 10
+      comment: "homelab: iSCSI firewall"
+  tags: [iscsi, firewall]
+
+- name: Create iSCSI firewall init script
+  ansible.builtin.command:
+    argv: [midclt, call, initshutdownscript.create, "{{ _iscsi_fw_payload | to_json }}"]
+  when: _iscsi_fw_script | length == 0
+  changed_when: true
+  tags: [iscsi, firewall]
+
+- name: Update iSCSI firewall init script
+  ansible.builtin.command:
+    argv:
+      - midclt
+      - call
+      - initshutdownscript.update
+      - "{{ _iscsi_fw_script.id }}"
+      - "{{ _iscsi_fw_payload | to_json }}"
+  when:
+    - _iscsi_fw_script | length > 0
+    - >-
+      _iscsi_fw_script.command != _iscsi_fw_command
+      or _iscsi_fw_script.when != 'POSTINIT'
+      or not _iscsi_fw_script.enabled
+  changed_when: true
+  tags: [iscsi, firewall]
+
+- name: Read live iSCSI firewall rules
+  ansible.builtin.command:
+    cmd: /usr/sbin/nft list table inet homelab
+  register: _iscsi_fw_before
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  tags: [iscsi, firewall]
+
+# The command is atomic and idempotent; rerunning it also reverts drift.
+- name: Apply iSCSI firewall now
+  ansible.builtin.command:
+    argv: [sh, -c, "{{ _iscsi_fw_command }} && /usr/sbin/nft list table inet homelab"]
+  register: _iscsi_fw_after
+  changed_when: _iscsi_fw_after.stdout != _iscsi_fw_before.stdout
+  tags: [iscsi, firewall]
+
+- name: Resolve iSCSI portal ID
+  ansible.builtin.set_fact:
+    _iscsi_portal_id: >-
+      {{ (_iscsi_portal_create.stdout | from_json).id
+         if _iscsi_portal_create is changed
+         else (_iscsi_portals.stdout | from_json | first).id }}
+  tags: [iscsi]
+
+- name: Query existing iSCSI initiator groups
+  ansible.builtin.command:
+    cmd: midclt call iscsi.initiator.query
+  register: _iscsi_initiators
+  changed_when: false
+  check_mode: false
+  tags: [iscsi]
+
+- name: Create iSCSI initiator group (allow all)
+  ansible.builtin.command:
+    cmd: >-
+      midclt call iscsi.initiator.create
+      '{"comment": "k8s-cluster", "initiators": []}'
+  register: _iscsi_initiator_create
+  when: (_iscsi_initiators.stdout | from_json | length) == 0
+  changed_when: true
+  tags: [iscsi]
+
+- name: Resolve iSCSI initiator group ID
+  ansible.builtin.set_fact:
+    _iscsi_initiator_id: >-
+      {{ (_iscsi_initiator_create.stdout | from_json).id
+         if _iscsi_initiator_create is changed
+         else (_iscsi_initiators.stdout | from_json | first).id }}
+  tags: [iscsi]
+
+# ----- CSI Service Account ------------------------------------------------
+# NOTE: TrueNAS SCALE 25.10.x only authorizes API keys for users in the
+# builtin_administrators group. Custom privileges DO NOT gate API access.
+
+- name: Query existing groups
+  ansible.builtin.command:
+    cmd: 'midclt call group.query ''[["group", "=", "{{ truenas_csi_group }}"]]'''
+  register: _csi_group_query
+  changed_when: false
+  check_mode: false
+  tags: [iscsi]
+
+- name: Create CSI group
+  ansible.builtin.command:
+    cmd: >-
+      midclt call group.create
+      '{"name": "{{ truenas_csi_group }}", "smb": false}'
+  register: _csi_group_create
+  when: (_csi_group_query.stdout | from_json | length) == 0
+  changed_when: true
+  tags: [iscsi]
+
+- name: Re-query CSI group to get GID
+  ansible.builtin.command:
+    cmd: 'midclt call group.query ''[["group", "=", "{{ truenas_csi_group }}"]]'''
+  register: _csi_group_final
+  changed_when: false
+  check_mode: false
+  tags: [iscsi]
+
+- name: Resolve CSI group GID
+  ansible.builtin.set_fact:
+    _csi_group_gid: "{{ (_csi_group_final.stdout | from_json | first).gid | int }}"
+  tags: [iscsi]
+
+- name: Check if CSI user exists
+  ansible.builtin.command:
+    cmd: 'midclt call user.query ''[["username", "=", "{{ truenas_csi_user }}"]]'''
+  register: _csi_user_query
+  changed_when: false
+  check_mode: false
+  tags: [iscsi]
+
+- name: Create CSI user
+  ansible.builtin.command:
+    cmd: >-
+      midclt call user.create
+      '{"username": "{{ truenas_csi_user }}",
+        "full_name": "democratic-csi service account",
+        "group": {{ _csi_group_gid }},
+        "password_disabled": true,
+        "shell": "/usr/sbin/nologin",
+        "home": "/var/empty",
+        "smb": false}'
+  when: (_csi_user_query.stdout | from_json | length) == 0
+  changed_when: true
+  tags: [iscsi]
+
+- name: Resolve builtin_administrators group ID
+  ansible.builtin.command:
+    cmd: 'midclt call group.query ''[["group", "=", "builtin_administrators"]]'''
+  register: _admin_group_query
+  changed_when: false
+  check_mode: false
+  tags: [iscsi]
+
+- name: Add CSI user to builtin_administrators (required for API key auth)
+  ansible.builtin.command:
+    cmd: >-
+      midclt call user.update {{ (_csi_user_query.stdout | from_json | first).id }}
+      '{"groups": [{{ (_admin_group_query.stdout | from_json | first).id }}]}'
+  when: (_csi_user_query.stdout | from_json | length) > 0
+  changed_when: false
+  tags: [iscsi]
+
+- name: Query existing API keys for CSI user
+  ansible.builtin.command:
+    cmd: 'midclt call api_key.query ''[["name", "=", "democratic-csi"]]'''
+  register: _csi_apikey_query
+  changed_when: false
+  check_mode: false
+  tags: [iscsi]
+
+- name: Create API key for CSI user
+  ansible.builtin.command:
+    cmd: >-
+      midclt call api_key.create
+      '{"name": "democratic-csi", "username": "{{ truenas_csi_user }}"}'
+  register: _csi_apikey_create
+  when: (_csi_apikey_query.stdout | from_json | length) == 0
+  changed_when: true
+  no_log: true
+  tags: [iscsi]
+
+- name: Save CSI API key to a 0600 file on the controller
+  when:
+    - _csi_apikey_create is defined
+    - _csi_apikey_create is changed
+  delegate_to: localhost
+  become: false
+  tags: [iscsi]
+  block:
+    - name: Create controller cache directory
+      ansible.builtin.file:
+        path: "{{ lookup('env', 'HOME') }}/.cache/home-ops"
+        state: directory
+        mode: "0700"
+
+    - name: Write CSI API key
+      ansible.builtin.copy:
+        content: "{{ (_csi_apikey_create.stdout | from_json).key }}\n"
+        dest: "{{ lookup('env', 'HOME') }}/.cache/home-ops/truenas-csi-api-key"
+        mode: "0600"
+      no_log: true
+
+    - name: Point at the saved CSI API key
+      ansible.builtin.debug:
+        msg: >-
+          CSI API key written to ~/.cache/home-ops/truenas-csi-api-key. Put it in
+          the democratic-csi SOPS secret, then delete the file.

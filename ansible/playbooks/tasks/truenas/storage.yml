@@ -1,0 +1,200 @@
+---
+# ----- Datasets ---------------------------------------------------------
+
+- name: Create common datasets
+  arensb.truenas.filesystem:
+    name: "{{ item.name }}"
+    state: present
+    create_ancestors: true
+  loop: "{{ truenas_datasets_common }}"
+  loop_control:
+    label: "{{ item.name }}"
+  tags: [datasets]
+
+- name: Create Phase 2 datasets
+  arensb.truenas.filesystem:
+    name: "{{ item.name }}"
+    state: present
+    create_ancestors: true
+  loop: "{{ truenas_datasets_phase2 }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: truenas_phase == "phase2"
+  tags: [datasets]
+
+# The filesystem module doesn't support all ZFS properties.
+# Set compression, recordsize, atime, sync via zfs set commands.
+- name: Set ZFS root dataset properties
+  ansible.builtin.command:
+    cmd: "zfs set xattr=sa acltype=posixacl {{ truenas_pool }}"
+  changed_when: false
+  tags: [datasets]
+
+- name: Set dataset ownership
+  ansible.builtin.file:
+    path: "/mnt/{{ item.name }}"
+    owner: "{{ item.owner | default(ansible_user) }}"
+    group: "{{ item.group | default(ansible_user) }}"
+    mode: "0755"
+  loop: "{{ truenas_datasets_common }}"
+  loop_control:
+    label: "{{ item.name }}"
+  tags: [datasets]
+
+- name: Set ZFS dataset properties (common)
+  ansible.builtin.command:
+    cmd: >-
+      zfs set
+      compression={{ item.compression }}
+      {% if item.recordsize is defined %}recordsize={{ item.recordsize }}{% endif %}
+      atime={{ item.atime }}
+      {% if item.sync is defined %}sync={{ item.sync }}{% endif %}
+      {{ item.name }}
+  loop: "{{ truenas_datasets_common }}"
+  loop_control:
+    label: "{{ item.name }}"
+  changed_when: false
+  tags: [datasets]
+
+- name: Set ZFS dataset properties (Phase 2)
+  ansible.builtin.command:
+    cmd: >-
+      zfs set
+      compression={{ item.compression }}
+      {% if item.recordsize is defined %}recordsize={{ item.recordsize }}{% endif %}
+      atime={{ item.atime }}
+      {% if item.sync is defined %}sync={{ item.sync }}{% endif %}
+      {{ item.name }}
+  loop: "{{ truenas_datasets_phase2 }}"
+  loop_control:
+    label: "{{ item.name }}"
+  changed_when: false
+  when: truenas_phase == "phase2"
+  tags: [datasets]
+
+# ----- Dataset Encryption ------------------------------------------------
+# Top-level datasets get their own passphrase (not inherited from pool).
+# Child datasets inherit from their parent automatically.
+
+- name: Identify top-level datasets
+  ansible.builtin.set_fact:
+    _toplevel_datasets: >-
+      {{ truenas_datasets_common | map(attribute='name')
+         | select('match', '^[^/]+/[^/]+$') | list }}
+  tags: [datasets]
+
+- name: Query dataset encryption status
+  ansible.builtin.command:
+    cmd: >-
+      midclt call pool.dataset.query
+      '[["name", "=", "{{ item }}"]]'
+      '{"select": ["name", "key_format"]}'
+  register: _ds_encryption
+  loop: "{{ _toplevel_datasets }}"
+  loop_control:
+    label: "{{ item }}"
+  changed_when: false
+  check_mode: false
+  tags: [datasets]
+
+- name: Check if any datasets need passphrase encryption
+  ansible.builtin.set_fact:
+    _needs_passphrase: >-
+      {{ _ds_encryption.results
+         | map(attribute='stdout') | map('from_json') | map('first')
+         | selectattr('key_format.value', 'ne', 'PASSPHRASE')
+         | list | length > 0 }}
+  tags: [datasets]
+
+- name: Prompt for dataset encryption passphrase
+  ansible.builtin.pause:
+    prompt: "Enter encryption passphrase for datasets (empty to skip)"
+    echo: false
+  register: _passphrase_prompt
+  when: _needs_passphrase | bool
+  tags: [datasets]
+
+# A typo here sets a key nobody knows and the datasets won't unlock after reboot.
+- name: Confirm dataset encryption passphrase
+  ansible.builtin.pause:
+    prompt: "Re-enter the passphrase to confirm"
+    echo: false
+  register: _passphrase_confirm
+  when:
+    - _needs_passphrase | bool
+    - _passphrase_prompt.user_input | default('') | length > 0
+  tags: [datasets]
+
+- name: Fail if the passphrases differ
+  ansible.builtin.assert:
+    that: _passphrase_confirm.user_input == _passphrase_prompt.user_input
+    fail_msg: "Passphrases did not match; no dataset keys were changed."
+    quiet: true
+  when:
+    - _needs_passphrase | bool
+    - _passphrase_prompt.user_input | default('') | length > 0
+  no_log: true
+  tags: [datasets]
+
+# Passphrase goes over stdin (midclt only takes argv, readable via /proc).
+- name: Set dataset encryption to passphrase
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -c
+      - |
+        import json, sys
+        from truenas_api_client import Client
+        with Client() as c:
+            print(c.call("pool.dataset.change_key", sys.argv[1], json.load(sys.stdin), job=True))
+      - "{{ item.item }}"
+    stdin: "{{ {'passphrase': _passphrase_prompt.user_input} | to_json }}"
+  loop: "{{ _ds_encryption.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when:
+    - _needs_passphrase | bool
+    - _passphrase_prompt.user_input | default('') | length > 0
+    - (item.stdout | from_json)[0].key_format.value != 'PASSPHRASE'
+  changed_when: true
+  no_log: true
+  tags: [datasets]
+
+# ----- NFS Shares -------------------------------------------------------
+
+- name: Configure NFS exports
+  arensb.truenas.sharing_nfs:
+    name: "{{ item.name }}"
+    path: "{{ item.path }}"
+    hosts: "{{ item.hosts }}"
+    # Empty, so hosts above is the only allow-list (clears any UI-added network).
+    networks: "{{ item.networks | default([]) }}"
+    maproot_user: "{{ item.maproot_user }}"
+    maproot_group: "{{ item.maproot_group }}"
+    state: present
+  loop: "{{ truenas_nfs_shares }}"
+  loop_control:
+    label: "{{ item.name }}"
+  tags: [nfs]
+
+# ----- Snapshot Tasks ---------------------------------------------------
+
+- name: Configure periodic snapshot tasks
+  arensb.truenas.pool_snapshot_task:
+    match:
+      dataset: "{{ item.dataset }}"
+      name_format: "^{{ item.name_format.split('%')[0] }}"
+    dataset: "{{ item.dataset }}"
+    name_format: "{{ item.name_format }}"
+    recursive: "{{ item.recursive | default(false) }}"
+    lifetime_value: "{{ item.lifetime_value }}"
+    lifetime_unit: "{{ item.lifetime_unit }}"
+    minute: "{{ item.minute | default('0') }}"
+    hour: "{{ item.hour | default('*') }}"
+    day: "{{ item.day | default('*') }}"
+    month: "{{ item.month | default('*') }}"
+    state: present
+  loop: "{{ truenas_snapshot_tasks }}"
+  loop_control:
+    label: "{{ item.dataset }} ({{ item.name_format }})"
+  tags: [snapshots]

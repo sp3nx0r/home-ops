@@ -1,0 +1,44 @@
+---
+# ----- SMART Tests ------------------------------------------------------
+# TrueNAS 25.10 removed the smart.test API; SMART tests are now cron jobs.
+
+- name: Query existing cron jobs
+  ansible.builtin.command:
+    cmd: midclt call cronjob.query
+  register: _cronjobs
+  changed_when: false
+  check_mode: false
+  tags: [smart]
+
+- name: Create SMART test cron jobs
+  ansible.builtin.command:
+    cmd: >-
+      midclt call cronjob.create '{
+        "user": "root",
+        "command": "midclt call disk.smart_test {{ item.test | upper }} [\"*\"]",
+        "description": "{{ item.name }}",
+        "enabled": true,
+        "schedule": {
+          "minute": "0",
+          "hour": "{{ item.hour | default('0') }}",
+          "dom": "{{ item.day | default('*') }}",
+          "month": "{{ item.month | default('*') }}",
+          "dow": "{{ item.weekday | default('*') }}"
+        }
+      }'
+  loop: "{{ truenas_smart_tests }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: item.name not in (_cronjobs.stdout | from_json | map(attribute='description') | list)
+  changed_when: true
+  tags: [smart]
+
+# ----- Scrub Task -------------------------------------------------------
+
+- name: Configure pool scrub task
+  arensb.truenas.pool_scrub_task:
+    pool: "{{ truenas_pool }}"
+    threshold: "{{ truenas_scrub_threshold }}"
+    enabled: true
+    state: present
+  tags: [scrub]
