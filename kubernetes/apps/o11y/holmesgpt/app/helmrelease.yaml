@@ -8,6 +8,7 @@ spec:
   chart:
     spec:
       chart: holmes
+      # On bump: re-enable HOLMES_API_KEY once the operator can send it (docs/holmesgpt-plan.md).
       version: 0.48.0
       sourceRef:
         kind: HelmRepository
@@ -27,6 +28,14 @@ spec:
       # LiteLLM otherwise fetches its model cost map from GitHub at startup.
       - name: LITELLM_LOCAL_MODEL_COST_MAP
         value: "True"
+      # LiteLLM doesn't know qwen3.6, so Holmes assumes 200K/64K and never compacts; llama-swap serves 128K.
+      - name: OVERRIDE_MAX_CONTENT_SIZE
+        value: "131072"
+      - name: OVERRIDE_MAX_OUTPUT_TOKEN
+        value: "16384"
+      # The periodic toolset status refresh errors every cycle without it.
+      - name: CLUSTER_NAME
+        value: securimancy
     # Chart enables it when it detects Robusta SaaS; never wanted here.
     enableTelemetry: false
     # Read-only access to CRDs the health checks inspect (no Secrets).
