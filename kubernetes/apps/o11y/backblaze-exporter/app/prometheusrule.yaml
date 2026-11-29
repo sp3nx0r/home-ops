@@ -7,10 +7,12 @@ metadata:
 spec:
   groups:
     - name: backblaze-exporter.rules
+      # Aggregate by bucket: pod/instance labels change on every exporter restart, which would
+      # reset `for:` timers and leave the `offset 24h` comparisons matching nothing for a day.
       rules:
         - alert: BackblazeExporterBucketScrapeFailed
           expr: |-
-            backblaze_b2_scrape_success == 0
+            max by (bucket) (backblaze_b2_scrape_success) == 0
           for: 15m
           annotations:
             summary: >-
@@ -44,7 +46,7 @@ spec:
 
         - alert: BackblazeBucketNewestObjectStale
           expr: |-
-            time() - backblaze_b2_path_last_upload_timestamp_seconds{bucket!="sp3nx0r-backups-archive"} > 14 * 24 * 60 * 60
+            time() - max by (bucket) (backblaze_b2_path_last_upload_timestamp_seconds{bucket!="sp3nx0r-backups-archive"}) > 14 * 24 * 60 * 60
           for: 1h
           annotations:
             summary: >-
@@ -61,11 +63,11 @@ spec:
         - alert: BackblazeBucketSizeDropped
           expr: |-
             (
-              (backblaze_b2_path_size_bytes offset 24h - backblaze_b2_path_size_bytes)
-              / (backblaze_b2_path_size_bytes offset 24h)
+              (max by (bucket) (backblaze_b2_path_size_bytes offset 24h) - max by (bucket) (backblaze_b2_path_size_bytes))
+              / max by (bucket) (backblaze_b2_path_size_bytes offset 24h)
             ) > 0.10
             and
-            (backblaze_b2_path_size_bytes offset 24h - backblaze_b2_path_size_bytes) > 10 * 1024 * 1024
+            (max by (bucket) (backblaze_b2_path_size_bytes offset 24h) - max by (bucket) (backblaze_b2_path_size_bytes)) > 10 * 1024 * 1024
           for: 30m
           annotations:
             summary: >-
@@ -81,11 +83,11 @@ spec:
         - alert: BackblazeBucketSizeDroppedCritical
           expr: |-
             (
-              (backblaze_b2_path_size_bytes offset 24h - backblaze_b2_path_size_bytes)
-              / (backblaze_b2_path_size_bytes offset 24h)
+              (max by (bucket) (backblaze_b2_path_size_bytes offset 24h) - max by (bucket) (backblaze_b2_path_size_bytes))
+              / max by (bucket) (backblaze_b2_path_size_bytes offset 24h)
             ) > 0.25
             and
-            (backblaze_b2_path_size_bytes offset 24h - backblaze_b2_path_size_bytes) > 100 * 1024 * 1024
+            (max by (bucket) (backblaze_b2_path_size_bytes offset 24h) - max by (bucket) (backblaze_b2_path_size_bytes)) > 100 * 1024 * 1024
           for: 15m
           annotations:
             summary: >-
@@ -101,11 +103,11 @@ spec:
         - alert: BackblazeBucketFileCountDropped
           expr: |-
             (
-              (backblaze_b2_path_files_count offset 24h - backblaze_b2_path_files_count)
-              / (backblaze_b2_path_files_count offset 24h)
+              (max by (bucket) (backblaze_b2_path_files_count offset 24h) - max by (bucket) (backblaze_b2_path_files_count))
+              / max by (bucket) (backblaze_b2_path_files_count offset 24h)
             ) > 0.10
             and
-            (backblaze_b2_path_files_count offset 24h - backblaze_b2_path_files_count) > 10
+            (max by (bucket) (backblaze_b2_path_files_count offset 24h) - max by (bucket) (backblaze_b2_path_files_count)) > 10
           for: 30m
           annotations:
             summary: >-
@@ -121,11 +123,11 @@ spec:
         - alert: BackblazeBucketFileCountDroppedCritical
           expr: |-
             (
-              (backblaze_b2_path_files_count offset 24h - backblaze_b2_path_files_count)
-              / (backblaze_b2_path_files_count offset 24h)
+              (max by (bucket) (backblaze_b2_path_files_count offset 24h) - max by (bucket) (backblaze_b2_path_files_count))
+              / max by (bucket) (backblaze_b2_path_files_count offset 24h)
             ) > 0.25
             and
-            (backblaze_b2_path_files_count offset 24h - backblaze_b2_path_files_count) > 100
+            (max by (bucket) (backblaze_b2_path_files_count offset 24h) - max by (bucket) (backblaze_b2_path_files_count)) > 100
           for: 15m
           annotations:
             summary: >-
