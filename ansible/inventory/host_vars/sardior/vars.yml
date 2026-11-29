@@ -55,7 +55,7 @@ ollama_models:
   - nomic-embed-text:latest # DND game RAG embeddings
 
 # -- llama.cpp + llama-swap (coding agents) --------------------------------
-# Plan and sizing: docs/sardior-coding-models-plan.md
+# Plan and sizing: docs/completed/sardior-coding-models-plan.md
 # Renovate bumps the versions only; refresh the digests with
 #   gh api repos/<owner>/<repo>/releases/tags/<tag> -q '.assets[] | "\(.name) \(.digest)"'
 # A stale digest fails the download closed.

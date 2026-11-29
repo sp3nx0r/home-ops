@@ -1,8 +1,8 @@
 # Coding Models on sardior (llama-swap + llama.cpp)
 
 > Host: sardior (MS-S1 MAX, Ryzen AI MAX+ 395 / Radeon 8060S, 128 GB unified, ~96 GiB GTT)
-> Status: deployed and validated 2026-11-29. Old Ollama models still on disk (rollout step 6).
-> Related: [completed/ollama.md](./completed/ollama.md), [completed/ms-s1-provisioning-plan.md](./completed/ms-s1-provisioning-plan.md)
+> Status: completed 2026-11-29 (deployed, validated, old Ollama coding models removed).
+> Related: [ollama.md](./ollama.md), [ms-s1-provisioning-plan.md](./ms-s1-provisioning-plan.md)
 
 ## Goal
 
@@ -102,8 +102,8 @@ sardior 192.168.5.70
 3. [x] `just ansible ms-s1 --tags ollama,models` to apply the Ollama memory settings and pull the two tracked models.
 4. [x] Check the load logs: `journalctl -u llama-swap -b | rg -i 'kv|compute buffer|mtp|draft|error'`. Confirm full GPU offload, KV sizes, and that MTP loaded on both models.
 5. [x] Run the validation below.
-6. [ ] Once validated, remove the replaced Ollama models: `ollama rm qwen3-coder-next:latest qwen3.8:latest`. That frees 68 GB of disk; neither model is in the pull list any more.
-7. [ ] Move this doc to `docs/completed/` and update `docs/completed/ollama.md` to cover the split.
+6. [x] Once validated, remove the replaced Ollama models: `ollama rm qwen3-coder-next:latest qwen3.8:latest`. That frees 68 GB of disk; neither model is in the pull list any more.
+7. [x] Move this doc to `docs/completed/` and update `docs/completed/ollama.md` to cover the split.
 
 ## Validation
 
