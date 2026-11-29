@@ -12,7 +12,7 @@ spec:
   values:
     controllers:
       holmes-discord:
-        # One gateway session per bot token.
+        # One gateway session per bot token, and the RWO state volume.
         strategy: Recreate
         containers:
           app:
@@ -24,6 +24,7 @@ spec:
               HOLMES_URL: http://holmesgpt-holmes.o11y.svc.cluster.local/api/chat
               HOLMES_MODEL: qwen-fast
               LISTEN_PORT: "8080"
+              STATE_DIR: /data
             envFrom:
               - secretRef:
                   name: holmes-discord-secret
@@ -54,6 +55,8 @@ spec:
         runAsNonRoot: true
         runAsUser: 65534
         runAsGroup: 65534
+        fsGroup: 65534
+        fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
       # toFQDNs egress (discord.com, *.discord.gg) only matches with ndots:1.
@@ -62,6 +65,10 @@ spec:
           - name: ndots
             value: "1"
     persistence:
+      data:
+        existingClaim: holmes-discord-data
+        globalMounts:
+          - path: /data
       script:
         type: configMap
         name: holmes-discord-script
