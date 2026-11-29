@@ -11,6 +11,7 @@ resources:
   - ./dnd-proxy/ks.yaml
   - ./it-tools/ks.yaml
   - ./kokoro/ks.yaml
+  - ./llama-proxy/ks.yaml
   - ./minecraft-bedrock/ks.yaml
   - ./namespace.yaml
   - ./ollama-proxy/ks.yaml

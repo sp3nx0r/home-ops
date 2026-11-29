@@ -1,0 +1,71 @@
+---
+# sardior's llama-swap (coding models) behind envoy-internal TLS. No pods, so no CNP.
+apiVersion: v1
+kind: Service
+metadata:
+  name: llama-proxy
+spec:
+  ports:
+    - name: http
+      port: 11437
+      targetPort: 11437
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: llama-proxy
+  labels:
+    kubernetes.io/service-name: llama-proxy
+addressType: IPv4
+ports:
+  - name: http
+    port: 11437
+    protocol: TCP
+endpoints:
+  - addresses:
+      - 192.168.5.70
+    conditions:
+      ready: true
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/gateway.networking.k8s.io/httproute_v1.json
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: llama-proxy
+spec:
+  hostnames:
+    - llama.${SECRET_DOMAIN}
+  parentRefs:
+    - name: envoy-internal
+      namespace: network
+      sectionName: https
+  # Unlike ollama-proxy, no injected key: clients must send their own
+  # (Bearer or x-api-key), which nginx and llama-swap on sardior check.
+  rules:
+    - backendRefs:
+        - name: llama-proxy
+          port: 11437
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/gateway.envoyproxy.io/backendtrafficpolicy_v1alpha1.json
+# Replaces the gateway-wide policy for this route: no compression (it would
+# buffer SSE token streams) and no 5m stream-idle cutoff during long prefills.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: llama-proxy
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: llama-proxy
+  retry:
+    numRetries: 2
+    retryOn:
+      triggers:
+        - reset-before-request
+  tcpKeepalive: {}
+  timeout:
+    http:
+      connectionIdleTimeout: 60s
+      requestTimeout: 0s
+      streamIdleTimeout: 1800s
