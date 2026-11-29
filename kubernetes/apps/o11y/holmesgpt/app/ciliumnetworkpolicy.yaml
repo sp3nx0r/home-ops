@@ -7,7 +7,7 @@ metadata:
 spec:
   # Holmes API :5050. /api/admin/* is unauthenticated, so only alert-to-llm and
   # the operator may reach it. Egress: kube-apiserver (read-only SA), Thanos,
-  # Loki, the GitHub MCP pod, envoy-internal (sardior llama-swap), the TrueNAS API and B2.
+  # Loki, the GitHub MCP pod, envoy-internal (sardior llama-swap) and B2.
   endpointSelector:
     matchLabels:
       io.kubernetes.pod.namespace: o11y
@@ -82,13 +82,6 @@ spec:
           # SNI pin: envoy-internal also serves key-injecting and admin routes.
           serverNames:
             - llama.${SECRET_DOMAIN}
-    # TrueNAS REST API (nas.${SECRET_DOMAIN})
-    - toCIDR:
-        - 192.168.5.40/32
-      toPorts:
-        - ports:
-            - port: "443"
-              protocol: TCP
     # B2 native API (authorize returns a per-account apiNNN host); needs ndots:1
     - toFQDNs:
         - matchName: api.backblazeb2.com

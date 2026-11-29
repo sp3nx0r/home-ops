@@ -112,36 +112,7 @@ spec:
         enabled: false
       connectivity_check:
         enabled: false
-      truenas:
-        type: http
-        enabled: true
-        description: Read-only TrueNAS SCALE 25.10 REST API on the HL8 NAS
-        config:
-          endpoints:
-            # Let's Encrypt cert on this name; UniFi DNS resolves it to 192.168.5.40.
-            - hosts: ["nas.${SECRET_DOMAIN}"]
-              # Exact paths: globs would expose /cloudsync/credentials and /iscsi/auth
-              # (CHAP secrets). cloudsync is omitted since its tasks embed credentials.
-              paths:
-                - /api/v2.0/system/info
-                - /api/v2.0/alert/list
-                - /api/v2.0/pool
-                - /api/v2.0/pool/dataset
-                - /api/v2.0/pool/snapshottask
-                - /api/v2.0/disk
-                - /api/v2.0/smart/test/results
-                - /api/v2.0/replication
-                - /api/v2.0/sharing/nfs
-                - /api/v2.0/iscsi/extent
-                - /api/v2.0/iscsi/target
-              methods: ["GET"]
-              auth:
-                type: bearer
-                token: "{{ env.TRUENAS_API_KEY }}"
-        llm_instructions: >-
-          Base URL https://nas.${SECRET_DOMAIN}/api/v2.0. Useful: /pool (pool health, scrub status),
-          /disk, /smart/test/results, /alert/list,
-          /pool/snapshottask, /iscsi/extent. iSCSI backs the cluster's PVCs; /mnt/tank holds NFS exports.
+      # No truenas toolset: 25.10 REST returns 403 to read-only-admin API keys (docs/holmesgpt-plan.md).
       b2:
         description: Read-only Backblaze B2 queries for the TrueNAS offsite backup buckets
         prerequisites:

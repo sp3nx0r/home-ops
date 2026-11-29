@@ -59,7 +59,8 @@ spec:
   mode: alert
   query: >-
     Check backups end to end. Volsync ReplicationSources: any whose last sync is older
-    than 26 hours or that report errors. TrueNAS: periodic snapshot and replication tasks.
+    than 26 hours or that report errors. TrueNAS (no API access; truenas-exporter metrics):
+    truenas_task_state and truenas_task_last_run_timestamp_seconds by task_type.
     B2: the backup buckets still receive new file versions within the last 2 days and keep
     their lifecycle rules. Also check the backblaze-exporter metrics are fresh. Volsync
     metrics: volsync_volume_out_of_sync, volsync_missed_intervals_total,
@@ -83,8 +84,10 @@ spec:
   timeout: 300
   mode: alert
   query: >-
-    Check storage health. TrueNAS: pool status and errors, last scrub, disk and SMART test
-    results, active alerts. Kubernetes: PVCs not Bound, democratic-csi iSCSI errors in
+    Check storage health. TrueNAS (no API access; truenas-exporter metrics and NAS syslog in
+    Loki {host="themberchaud"}, e.g. app="zed"): pool status and errors, last scrub, disk
+    temperatures (truenas_disk_temperature_celsius), active alerts
+    (truenas_alert_count_by_level). Kubernetes: PVCs not Bound, democratic-csi iSCSI errors in
     Loki, and truenas-exporter metrics: truenas_pool_healthy,
     truenas_pool_vdev_read_errors, truenas_pool_vdev_write_errors,
     truenas_pool_vdev_checksum_errors, truenas_pool_last_scan_timestamp_seconds, and

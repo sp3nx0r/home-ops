@@ -15,7 +15,7 @@ Run [HolmesGPT](https://github.com/HolmesGPT/holmesgpt) in-cluster as a read-onl
 | Output            | Discord, via `alert-to-llm` (Holmes has no Discord destination). Operator checks use the `webhook` destination pointed at `alert-to-llm`.                             |
 | Kubernetes access | Chart default ClusterRole (`k8sRBAC: false`): get/list/watch only, no Secrets. Verified with `helm template`.                                                         |
 | GitHub            | `mcpAddons.github` with a GitHub App installed only on `home-ops`: contents read, issues + pull requests write. `config.tools` allowlist, no merge or push to `main`. |
-| B2 / TrueNAS      | Exporter metrics through Prometheus, plus read-only API toolsets (below).                                                                                             |
+| B2 / TrueNAS      | Exporter metrics through Prometheus, NAS syslog through Loki, plus a read-only B2 API toolset. No TrueNAS API toolset yet (below).                                    |
 | `bash` toolset    | Disabled (the chart enables it by default).                                                                                                                           |
 
 ## Architecture
@@ -26,7 +26,6 @@ Alertmanager ──webhook──▶ alert-to-llm ──POST /api/chat──▶ h
 holmes-operator ──HTTP──▶ holmes                               ├─ kube-apiserver (read-only SA)
    │ (Scheduled/Triggered HealthChecks)                        ├─ Thanos query, Loki gateway
    └──webhook destination──▶ alert-to-llm                      ├─ b2 toolset (api.backblazeb2.com)
-                              │                                ├─ truenas toolset (192.168.5.40)
                               └──▶ Discord webhook             ├─ github MCP addon (GitHub App)
                                                                └─▶ sardior llama-swap :11437
 ```
@@ -40,15 +39,15 @@ All in `o11y` beside Alertmanager.
 - `ks.yaml`: `dependsOn` kube-prometheus-stack and loki. Pulls in `cluster-secrets`.
 - `app/helmrepository.yaml` + `helmrelease.yaml` (`chart.spec`, since the chart isn't published as OCI). Key values:
     - `modelList.qwen-fast: {model: openai/qwen3.6-35b-a3b, api_base: "{{ env.OPENAI_API_BASE }}", api_key: "{{ env.OPENAI_API_KEY }}", temperature: 0}`
-    - `toolsets`: `kubernetes/core`, `kubernetes/logs`, `prometheus/metrics` (Thanos URL), `grafana/loki` (gateway URL) and the custom `b2`/`truenas` toolsets enabled. `bash`, `internet` and `robusta` disabled.
-    - `additionalEnvVars` from `holmesgpt-secret`: `OPENAI_API_KEY`, `HOLMES_API_KEY`, `B2_*` and `TRUENAS_API_KEY`.
+    - `toolsets`: `kubernetes/core`, `kubernetes/logs`, `prometheus/metrics` (Thanos URL), `grafana/loki` (gateway URL) and the custom `b2` toolset enabled. `bash`, `internet` and `robusta` disabled.
+    - `additionalEnvVars` from `holmesgpt-secret`: `OPENAI_API_KEY`, `HOLMES_API_KEY` and `B2_*`.
     - `operator.enabled: true`. `podSecurityContext`/`containerSecurityContext`: non-root, drop ALL.
     - `mcpAddons.github.enabled: true`, `auth.githubApp.secretName: holmesgpt-github-app`, `config.toolsets: repos,issues,pull_requests`.
 - `app/secret.sops.yaml`, `app/github-app-secret.sops.yaml`.
 - `app/b2-tool.yaml`: ConfigMap holding a stdlib-only Python script, mounted into Holmes. B2's native API needs `b2_authorize_account` before every call, which a static-auth `type: http` toolset can't do. It exposes `list_buckets`, `bucket_lifecycle` and `recent_file_versions` only.
 - `app/ciliumnetworkpolicy.yaml`:
     - Ingress to holmes `:5050` only from `alert-to-llm` and `holmes-operator`. The `/api/admin/*` endpoints are unauthenticated, so the CNP is their protection.
-    - Egress: kube-apiserver `:6443`, Thanos query, Loki gateway, envoy-internal `:10443` (`llama.${SECRET_DOMAIN}`; sardior `:11437` only admits node IPs), `192.168.5.40:443`, the GitHub MCP pod, and `toFQDNs` for `api.backblazeb2.com`, `*.backblazeb2.com`, `api.github.com` and `github.com`. Needs `ndots: 1`.
+    - Egress: kube-apiserver `:6443`, Thanos query, Loki gateway, envoy-internal `:10443` (`llama.${SECRET_DOMAIN}`; sardior `:11437` only admits node IPs), the GitHub MCP pod, and `toFQDNs` for `api.backblazeb2.com`, `*.backblazeb2.com`, `api.github.com` and `github.com`. Needs `ndots: 1`.
 - `checks/healthchecks.yaml` (own `holmesgpt-checks` Kustomization): `ScheduledHealthCheck`s. Daily checks run every 3.5h, offset 15m from the `*/30` sweep, so only one at a time hits the shared model. Prompts name metrics verified in Thanos. The later checks target failure modes from this repo's fix history:
     - `cluster-error-sweep` (every 30m): bad pods, Warning events, failing Flux resources, Loki error spikes, firing alerts.
     - `o11y-pipeline-health` (daily): down targets, missing jobs, stale exporters, Loki volume per source, ruler/rule failures, Thanos lag, Vector errors.
@@ -75,9 +74,8 @@ The old directory has only a stray `ocirepository.yaml` (the app was removed in 
 
 ## TrueNAS and B2 access
 
-- **TrueNAS 25.10**: a dedicated `holmes` user with a read-only API key (an ansible task in `tasks/truenas/access.yml`). Exposed as a `type: http` toolset limited to `GET` on `https://192.168.5.40/api/v2.0/{pool,disk,smart/test/results,cloudsync,replication,pool/snapshottask,alert/list,system/info}*`.
-    - REST is deprecated in 25.x and removed in 26.04. Migrating to JSON-RPC over WebSocket is follow-up work.
-    - `verify_ssl` depends on the NAS cert.
+- **TrueNAS 25.10: no API toolset (dropped 2026-11-29).** The first version used a `type: http` toolset with a GET-only exact-path allowlist on `https://nas.${SECRET_DOMAIN}/api/v2.0/...`. Every call returned `403` with an empty body, even `/system/info`. The truenas-exporter's key (`prometheus` user, `truenas_readonly_administrators`) gets the same `403` on REST but works over the WebSocket API. In practice 25.10's REST API only serves full-admin keys, and REST is removed in 26.04 anyway. Full admin for an LLM agent is out. Until then Holmes uses truenas-exporter metrics (pool health, scrub, tasks, alerts, disk temperatures) and NAS syslog in Loki (`{host="themberchaud"}`).
+    - **Follow-up: WebSocket path.** Holmes's `http` toolset can't speak WebSocket, so add a small read-only MCP server (or a sidecar exposing plain HTTP) that logs in over `wss://192.168.5.40/api/current` with `auth.login_with_api_key`, using a read-only-admin key, and exposes only allowlisted `*.query`/read methods: `system.info`, `alert.list`, `pool.query`, `pool.dataset.query`, `pool.snapshottask.query`, `disk.query`, `replication.query`, `sharing.nfs.query`, `iscsi.extent.query`, `iscsi.target.query`. Keep anything that returns credentials off the list (`cloudsync.*`, `iscsi.auth.*`, `api_key.*`, `keychaincredential.*`). SMART results aren't in the exporter's metrics (it skips `smart.test.results`), so that's the main gap this would close. Re-add the `192.168.5.40:443` egress rule to the holmes CNP with it.
 - **B2**: a new application key with `listBuckets,listFiles,readBucketLifecycleRules` on the TrueNAS backup buckets only. Kept separate from the `backblaze-exporter` key so each can be revoked on its own.
 
 ## Operator prerequisites (you)
@@ -87,7 +85,7 @@ The old directory has only a stray `ocirepository.yaml` (the app was removed in 
     - Install it on `home-ops` only.
     - Record the app ID, the installation ID and the private key.
 2. Create the B2 read-only key (scope above).
-3. Create the TrueNAS read-only API key (or let the ansible task do it).
+3. ~~Create the TrueNAS read-only API key.~~ Dropped with the TrueNAS toolset; the `holmes` NAS user and its key were deleted 2026-11-29.
 4. [x] Discord `#holmes` channel webhook (in `alert-to-llm-secret`).
 
 ## Steps
@@ -100,7 +98,7 @@ The old directory has only a stray `ocirepository.yaml` (the app was removed in 
 4. [ ] Run `flux-local` and `kubeconform` locally, then open the PR.
 5. [ ] After merge, validate:
     - `kubectl -n o11y port-forward svc/holmesgpt-holmes 5050:80` and `POST /api/chat` "which pods are not ready?". Confirm tool calls succeed and no Hubble drops.
-    - Ask about the B2 bucket lifecycle and the TrueNAS pool state, to confirm each toolset.
+    - Ask about the B2 bucket lifecycle, to confirm the toolset.
     - `kubectl get shc,hc -n o11y`. Rerun one with `kubectl annotate hc <name> holmesgpt.dev/rerun=true --overwrite` and confirm a Discord post.
     - Fire a test alert with `amtool alert add HolmesTest severity=warning` and confirm the Discord investigation.
     - Ask Holmes to open a test issue, to confirm the GitHub App writes as the bot.
