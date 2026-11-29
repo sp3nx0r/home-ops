@@ -10,3 +10,10 @@ spec:
     version: v1.14.7
   policy:
     rebootMode: powercycle
+  # Silence node-reboot noise while the run is active; keep Watchdog and tuppr's own alerts.
+  # Matches alertname: Prometheus alerts carry no rule-group label.
+  silences:
+    - matchers:
+        - name: alertname
+          value: Watchdog|TalosUpgrade.*|KubernetesUpgrade.*|Tuppr.*|UpgradeJobRunningTooLong
+          matchType: "!~"

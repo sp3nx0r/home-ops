@@ -16,6 +16,10 @@ spec:
         enabled: true
       prometheusRule:
         enabled: true
+    silences:
+      enabled: true
+      alertmanager:
+        address: http://kube-prometheus-stack-alertmanager.o11y.svc.cluster.local.:9093
   # The chart has no dnsConfig value. Under the default ndots:5, CoreDNS autopath
   # resolves ghcr.io as ghcr.io.system-upgrade.svc.cluster.local (CNAME), which the
   # toFQDNs matchName in ciliumnetworkpolicy.yaml never matches.

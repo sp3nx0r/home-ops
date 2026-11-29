@@ -88,6 +88,15 @@ spec:
         - ports:
             - port: "50000"
               protocol: TCP
+    # Alertmanager v2 API: silences held during a TalosUpgrade
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: o11y
+            app.kubernetes.io/name: alertmanager
+      toPorts:
+        - ports:
+            - port: "9093"
+              protocol: TCP
     # Registries for pre-upgrade image manifest checks
     - toFQDNs:
         - matchName: ghcr.io

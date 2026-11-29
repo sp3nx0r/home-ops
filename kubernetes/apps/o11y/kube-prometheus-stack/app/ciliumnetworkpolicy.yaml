@@ -145,6 +145,15 @@ spec:
         - ports:
             - port: "9093"
               protocol: TCP
+    # tuppr controller creates and extends silences during Talos upgrades
+    - fromEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: system-upgrade
+            app.kubernetes.io/name: tuppr
+      toPorts:
+        - ports:
+            - port: "9093"
+              protocol: TCP
     # OIDC-gated web/API :9093 from the internal gateway + Grafana datasource
     - fromEndpoints:
         - matchLabels:
