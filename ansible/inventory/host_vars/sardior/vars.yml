@@ -149,13 +149,14 @@ ms_s1_nginx_targets:
     allowed_host: dnd.{{ ms_s1_domain }}
 
 # -- Backend mTLS (envoy-internal -> sardior) ---------------------------------
-# Plan: docs/sardior-backend-mtls-plan.md. Each proxied service also listens on
+# Plan: docs/completed/sardior-backend-mtls-plan.md. Each proxied service also listens on
 # a TLS port that requires envoy-internal's client cert (cert-manager CA; public
 # cert in playbooks/files). sardior's own CA key never leaves ms_s1_mtls_dir.
 ms_s1_mtls_dir: /etc/nginx/mtls
 ms_s1_mtls_server_name: sardior.internal
-# Plaintext listeners; keep true until the routes use the TLS Backends.
-ms_s1_backend_plaintext: true
+# Plaintext listeners (pre-mTLS). Rollback only: set true, run the playbook,
+# then point the routes back at plaintext targets.
+ms_s1_backend_plaintext: false
 
 # -- DND LLM game -----------------------------------------------------------
 dnd_llm_game_service_name: dnd-llm-game

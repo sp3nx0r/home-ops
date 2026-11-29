@@ -57,7 +57,7 @@ spec:
             description: >-
               envoy-internal will reject sardior once it expires. For the server cert, run
               `just ansible ms-s1 --tags mtls` (re-issues it when under 60 days); CA certs
-              need a planned rotation (docs/sardior-backend-mtls-plan.md).
+              need a planned rotation (docs/completed/sardior-backend-mtls-plan.md).
           labels:
             severity: warning
         - alert: SardiorCertExpiryMetricAbsent

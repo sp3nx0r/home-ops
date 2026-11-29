@@ -26,7 +26,7 @@ spec:
           name: dnd-proxy-frontend
 ---
 # yaml-language-server: $schema=https://k8s-schemas.home-operations.com/gateway.envoyproxy.io/backend_v1alpha1.json
-# sardior over mTLS (docs/sardior-backend-mtls-plan.md); certs from default/sardior-mtls.
+# sardior over mTLS (docs/completed/sardior-backend-mtls-plan.md); certs from default/sardior-mtls.
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: Backend
 metadata:
@@ -47,7 +47,7 @@ spec:
       name: envoy-sardior-client-tls
 ---
 # yaml-language-server: $schema=https://k8s-schemas.home-operations.com/gateway.envoyproxy.io/backend_v1alpha1.json
-# sardior over mTLS (docs/sardior-backend-mtls-plan.md); certs from default/sardior-mtls.
+# sardior over mTLS (docs/completed/sardior-backend-mtls-plan.md); certs from default/sardior-mtls.
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: Backend
 metadata:

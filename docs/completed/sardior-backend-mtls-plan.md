@@ -1,7 +1,7 @@
 # Backend mTLS: envoy-internal → sardior
 
-> Status: in progress (2026-11-29)
-> Related: [completed/sardior-coding-models-plan.md](./completed/sardior-coding-models-plan.md), [completed/ollama.md](./completed/ollama.md)
+> Status: completed 2026-11-29
+> Related: [sardior-coding-models-plan.md](./sardior-coding-models-plan.md), [ollama.md](./ollama.md)
 
 ## Goal
 
@@ -44,13 +44,27 @@ The mTLS ports join the nftables node-only set. Once the cutover is done, the pl
 
 ## Rollout
 
-1. [ ] Cluster: enable the `Backend` API. Add the client CA (`Issuer` + `Certificate` + `ClusterIssuer`) and the `default/sardior-mtls` app (client `Certificate`).
-2. [ ] Export the client CA's public certificate to `ansible/playbooks/files/sardior-mtls-client-ca.crt`.
-3. [ ] Ansible (`--tags mtls,nginx,llama,firewall,monitoring`): build the server CA and certificate, add a TLS listener next to each plaintext one, firewall the new ports, and add the expiry metric.
-4. [ ] Export sardior's CA public certificate to the `sardior-server-ca` ConfigMap source in git.
-5. [ ] Cluster: switch the four routes to `Backend`s and delete the `Service` + `EndpointSlice` objects. Verify each hostname end to end.
-6. [ ] Ansible: `ms_s1_backend_plaintext: false` removes the plaintext listeners. The firewall drops the old ports.
-7. [ ] Move this doc to `docs/completed/`.
+1. [x] Cluster: enable the `Backend` API. Add the client CA (`Issuer` + `Certificate` + `ClusterIssuer`) and the `default/sardior-mtls` app (client `Certificate`).
+2. [x] Export the client CA's public certificate to `ansible/playbooks/files/sardior-mtls-client-ca.crt`.
+3. [x] Ansible (`--tags mtls,nginx,llama,firewall,monitoring`): build the server CA and certificate, add a TLS listener next to each plaintext one, firewall the new ports, and add the expiry metric.
+4. [x] Export sardior's CA public certificate to the `sardior-server-ca` ConfigMap source in git.
+5. [x] Cluster: switch the four routes to `Backend`s and delete the `Service` + `EndpointSlice` objects. Verify each hostname end to end.
+6. [x] Ansible: `ms_s1_backend_plaintext: false` removes the plaintext listeners. The firewall drops the old ports.
+7. [x] Move this doc to `docs/completed/`.
+
+## Results (2026-11-29)
+
+- All four hostnames work end to end through the `Backend`s: Ollama generate, STT `/health`, llama (401 without a key, 200 with one, SSE streaming), and the DND frontend and `/api`.
+- On sardior, Envoy's upstream connections arrive only on the TLS ports, from node IPs.
+- Without a client certificate, every TLS port returns 400. TLS 1.2 handshakes and wrong-name verification fail.
+- From the LAN, every old and new service port is refused. Prometheus targets: 7/7 up.
+- `sardior_tls_cert_not_after_seconds`: server 364 days, both CAs about 3,650 days. Alerts `SardiorServerCertExpiring` (under 30 days) and `SardiorCertExpiryMetricAbsent`.
+- Every nginx restart handler now runs `nginx -t` first.
+
+### Rotating a CA (planned, roughly 2036)
+
+- **Client CA (cluster):** add the new CA to `playbooks/files/sardior-mtls-client-ca.crt` alongside the old one and run `--tags mtls`. Rotate the cert-manager CA, then drop the old CA from the file.
+- **Server CA (sardior):** issue the new CA, put both CAs in `sardior-server-ca.crt`, and let Flux apply it. Then switch nginx's leaf certificate, and finally drop the old CA.
 
 ## Rollback
 

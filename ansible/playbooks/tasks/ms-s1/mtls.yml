@@ -2,7 +2,7 @@
 # ===== Backend mTLS (envoy-internal -> sardior) ===========================
 # sardior runs its own small CA for the nginx server cert; the CA key stays
 # here. Clients must present a cert from the cluster's cert-manager CA.
-# Plan: docs/sardior-backend-mtls-plan.md
+# Plan: docs/completed/sardior-backend-mtls-plan.md
 
 - name: Create mTLS directory
   ansible.builtin.file:

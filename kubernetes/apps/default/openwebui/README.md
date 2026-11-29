@@ -11,7 +11,7 @@ browser → chat.securimancy.com → envoy-internal → openwebui pod (8080)
                                                         ↓
                                           envoy-internal HTTPRoute (injects Bearer token)
                                                         ↓
-                                          ollama-proxy Service → sardior:11435 (nginx)
+                                          ollama-proxy Backend → sardior:11445 (nginx, mTLS)
                                                         ↓
                                           ollama @ 127.0.0.1:11434
 ```
@@ -31,12 +31,12 @@ and substituted into the HTTPRoute via Flux `postBuild`.
 
 ## Environment
 
-| Variable | Value | Notes |
-|---|---|---|
-| `OLLAMA_BASE_URL` | `https://ollama.securimancy.com` | Routed via envoy-internal |
-| `ENABLE_OPENAI_API` | `false` | No external LLM providers |
-| `ENABLE_PERSISTENT_CONFIG` | `false` | Env vars always take precedence |
-| `WEBUI_SECRET_KEY` | (from Secret) | Session signing key |
+| Variable                   | Value                            | Notes                           |
+| -------------------------- | -------------------------------- | ------------------------------- |
+| `OLLAMA_BASE_URL`          | `https://ollama.securimancy.com` | Routed via envoy-internal       |
+| `ENABLE_OPENAI_API`        | `false`                          | No external LLM providers       |
+| `ENABLE_PERSISTENT_CONFIG` | `false`                          | Env vars always take precedence |
+| `WEBUI_SECRET_KEY`         | (from Secret)                    | Session signing key             |
 
 ## Prerequisites
 

@@ -1,7 +1,7 @@
 ---
 # yaml-language-server: $schema=https://k8s-schemas.home-operations.com/cert-manager.io/issuer_v1.json
 # Private CA for envoy-internal's client certificate to sardior (backend mTLS).
-# sardior's nginx trusts only this CA. Plan: docs/sardior-backend-mtls-plan.md
+# sardior's nginx trusts only this CA. Plan: docs/completed/sardior-backend-mtls-plan.md
 apiVersion: cert-manager.io/v1
 kind: Issuer
 metadata:

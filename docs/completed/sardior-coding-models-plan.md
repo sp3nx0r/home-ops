@@ -83,10 +83,10 @@ If load logs show KV usage well above these estimates, reduce `--ctx-size` befor
 Workstation (T3 Code → OpenCode / Claude Code)
     │  HTTPS https://llama.<domain> (envoy-internal wildcard cert), Bearer token or x-api-key
     ▼
-envoy-internal ── HTTPRoute llama-proxy ── Service/EndpointSlice → 192.168.5.70:11437 (plain HTTP, node IP)
+envoy-internal ── HTTPRoute llama-proxy ── Backend (mTLS, client cert) → 192.168.5.70:11447
     ▼
 sardior 192.168.5.70
-├── nginx :11437 ──→ llama-swap 127.0.0.1:8090 ──┬→ llama-server qwen3.6-35b-a3b (6 slots, MTP)
+├── nginx :11447 ──→ llama-swap 127.0.0.1:8090 ──┬→ llama-server qwen3.6-35b-a3b (6 slots, MTP)
 │                                                 └→ llama-server qwen3.8-27b   (2 slots, MTP)
 ├── nginx :8002  ──→ /metrics, /upstream/<model>/metrics (nginx adds the key; firewalled to the nodes)
 ├── nginx :11435 ──→ ollama 127.0.0.1:11434 (mag-mell, nomic-embed-text; unloads after 30m)
@@ -95,7 +95,7 @@ sardior 192.168.5.70
 
 - The API key is `llama_swap_api_key` (currently the same value as `vault_ollama_api_key`). nginx, llama-swap and each llama-server all require it, as `Authorization: Bearer` (OpenAI clients) or `x-api-key` (Anthropic clients).
 - Clients use `https://llama.<domain>` (HTTPRoute `default/llama-proxy` on envoy-internal). Unlike `ollama-proxy`, the route doesn't add the key; clients send their own. A route-level `BackendTrafficPolicy` turns off compression (it would buffer SSE streams), sets no request timeout, and raises the stream idle timeout to 30 minutes for long prompt processing.
-- nftables lets only the cluster nodes reach `:11437`, so direct LAN access (plain HTTP) is refused.
+- nginx on `:11447` requires envoy-internal's client certificate (mTLS, [sardior-backend-mtls-plan.md](./sardior-backend-mtls-plan.md)), and nftables lets only the cluster nodes reach it.
 - `:11437` forwards only the inference endpoints (`/v1/chat/completions`, `/v1/completions`, `/v1/responses`, `/v1/messages`, `/v1/messages/count_tokens`, `/v1/models`). For llama-swap's UI and admin API, use an SSH tunnel: `ssh -L 8090:127.0.0.1:8090 ubuntu@192.168.5.70`.
 - Prometheus scrapes job `sardior-llama` on `:8002`: llama-swap's system and GPU metrics plus each `llama-server`'s `--metrics` (including MTP acceptance counters). Alert `LlamaModelDown` fires after 5 minutes of `up == 0`.
 - Renovate tracks `llama_cpp_version` by build number (`bNNNNN`, with a 3-day minimum age) and `llama_swap_version`. GGUFs are pinned by repo revision and sha256, and get updated by hand.

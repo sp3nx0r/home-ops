@@ -18,7 +18,6 @@
       - "{{ stt_exporter_port }}"
       - "{{ nginx_exporter_port }}"
       - "{{ llama_swap_metrics_listen.split(':') | last }}"
-      - "{{ llama_swap_proxy_listen.split(':') | last }}"
       # Backend mTLS listeners: only envoy-internal (node IPs) needs them.
       - "{{ ollama_proxy_tls_listen.split(':') | last }}"
       - "{{ stt_proxy_tls_listen.split(':') | last }}"

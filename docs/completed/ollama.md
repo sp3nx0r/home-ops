@@ -141,6 +141,11 @@ The same nginx instance also hosts:
 
 ## Kubernetes Integration
 
+> **Superseded 2026-11-29.** The `Service` + `EndpointSlice` below was replaced by an Envoy Gateway
+> `Backend` that connects to nginx on `:11445` over mTLS, and the plaintext `:11435` listener is gone.
+> In-cluster clients must use `https://ollama.<domain>`; `ollama-proxy.default.svc` no longer exists.
+> See [sardior-backend-mtls-plan.md](./sardior-backend-mtls-plan.md).
+
 Ollama is exposed to the Talos cluster via a headless `Service` + `EndpointSlice` pattern
 (no in-cluster pods needed):
 
