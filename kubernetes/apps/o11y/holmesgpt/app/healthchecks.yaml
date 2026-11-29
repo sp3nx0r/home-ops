@@ -21,6 +21,27 @@ spec:
 apiVersion: holmesgpt.dev/v1alpha1
 kind: ScheduledHealthCheck
 metadata:
+  name: resource-review
+spec:
+  schedule: "0 14 * * *"
+  timeout: 600
+  mode: alert
+  query: >-
+    Review the last 24 hours of cluster resourcing and errors. Prometheus: containers
+    CPU-throttled above 25%, memory working set above 90% of limit, OOMKills or restarts,
+    requests far above p95 usage (over-provisioned), node CPU/memory/disk pressure, and
+    PVCs above 85% full. Loki: the top namespaces and apps by error and warning log volume,
+    and any new recurring error patterns. Fail only if something needs a human: a workload
+    near its limits, repeated OOMs or restarts, or a new sustained error pattern. Include
+    the top offenders with numbers.
+  destinations:
+    - type: webhook
+      config:
+        webhook_url: http://alert-to-llm.o11y.svc.cluster.local:8080/healthcheck
+---
+apiVersion: holmesgpt.dev/v1alpha1
+kind: ScheduledHealthCheck
+metadata:
   name: backup-health
 spec:
   schedule: "0 13 * * *"

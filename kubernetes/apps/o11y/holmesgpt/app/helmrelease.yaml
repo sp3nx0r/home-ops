@@ -86,11 +86,11 @@ spec:
       truenas:
         type: http
         enabled: true
-        description: Read-only TrueNAS SCALE 25.10 REST API on the HL8 NAS (192.168.5.40)
+        description: Read-only TrueNAS SCALE 25.10 REST API on the HL8 NAS
         config:
-          verify_ssl: false
           endpoints:
-            - hosts: ["192.168.5.40"]
+            # Let's Encrypt cert on this name; UniFi DNS resolves it to 192.168.5.40.
+            - hosts: ["nas.${SECRET_DOMAIN}"]
               # Exact paths: globs would expose /cloudsync/credentials and /iscsi/auth
               # (CHAP secrets). cloudsync is omitted since its tasks embed credentials.
               paths:
@@ -110,7 +110,7 @@ spec:
                 type: bearer
                 token: "{{ env.TRUENAS_API_KEY }}"
         llm_instructions: >-
-          Base URL https://192.168.5.40/api/v2.0. Useful: /pool (pool health, scrub status),
+          Base URL https://nas.${SECRET_DOMAIN}/api/v2.0. Useful: /pool (pool health, scrub status),
           /disk, /smart/test/results, /alert/list,
           /pool/snapshottask, /iscsi/extent. iSCSI backs the cluster's PVCs; /mnt/tank holds NFS exports.
       b2:
