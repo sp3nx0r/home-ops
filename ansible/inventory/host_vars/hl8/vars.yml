@@ -94,11 +94,13 @@ truenas_sysctls:
 
 # -- Network ----------------------------------------------------------------
 truenas_network: 192.168.5.0/24
-truenas_nfs_allowed_hosts:
-  - 192.168.5.50  # miirym (k8s control-plane)
-  - 192.168.5.51  # palarandusk (k8s control-plane)
-  - 192.168.5.52  # aurinax (k8s control-plane)
-  - 192.168.5.70  # sardior (MS-S1 inference server)
+truenas_k8s_node_ips:
+  - 192.168.5.50 # miirym (k8s control-plane)
+  - 192.168.5.51 # palarandusk (k8s control-plane)
+  - 192.168.5.52 # aurinax (k8s control-plane)
+# NFS exports and the iSCSI firewall allow only the k8s nodes.
+truenas_nfs_allowed_hosts: "{{ truenas_k8s_node_ips }}"
+truenas_iscsi_allowed_hosts: "{{ truenas_k8s_node_ips }}"
 
 # -- Users ------------------------------------------------------------------
 truenas_users:
@@ -320,6 +322,8 @@ truenas_cert_cf_api_token: "{{ vault_truenas_cf_api_token }}"
 truenas_iscsi_pool: "{{ truenas_pool }}"
 truenas_iscsi_dataset: "{{ truenas_pool }}/homelab/k8s-iscsi"
 truenas_iscsi_dataset_snaps: "{{ truenas_pool }}/homelab/k8s-iscsi-snaps"
+# TrueNAS only binds to static IPs; 192.168.5.40 is DHCP-assigned, so listen on all.
+# The iSCSI firewall (truenas_iscsi_allowed_hosts) is the access control.
 truenas_iscsi_portal_listen: "0.0.0.0"
 truenas_iscsi_base_name: "iqn.2005-10.org.freenas.ctl"
 truenas_csi_user: csi

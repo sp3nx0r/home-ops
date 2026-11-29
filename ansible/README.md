@@ -103,19 +103,33 @@ and direct `midclt` API calls for features the collection doesn't cover.
 
 ## What Ansible manages
 
-| Tag         | What it configures                                                                                                                  |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `system`    | Hostname, domain, timezone (`America/Chicago`), console messages, usage collection, console password                                |
-| `ntp`       | Cloudflare NTP servers (`162.159.200.1`, `162.159.200.123`)                                                                         |
-| `sysctl`    | Security hardening (rp_filter, ICMP, syncookies) + 10GbE/NFS performance (BBR, socket buffers, sunrpc slots)                        |
-| `users`     | Admin and service accounts — SSH keys, sudo, group membership for RBAC                                                              |
-| `services`  | NFS, SSH, iSCSI. NFS and iSCSI run but don't autostart: their datasets are locked at boot, so `just ansible nas-unlock` starts them |
-| `datasets`  | ZFS dataset creation + properties (compression, recordsize, atime, sync)                                                            |
-| `nfs`       | NFS exports for Kubernetes PVs, media, and backups                                                                                  |
-| `snapshots` | Periodic ZFS snapshot tasks                                                                                                         |
-| `smart`     | SMART test schedules (via cron — TrueNAS 25.10 removed the `smart.test` API)                                                        |
-| `scrub`     | Pool scrub task                                                                                                                     |
-| `ups`       | CyberPower CP1500PFCLCD as NUT master (port 3493 for Talos clients)                                                                 |
+| Tag                 | What it configures                                                                                                                                                                                                                                                      |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `system`            | Hostname, domain, timezone (`America/Chicago`), console messages, usage collection, console password                                                                                                                                                                    |
+| `ntp`               | Cloudflare NTP servers (`162.159.200.1`, `162.159.200.123`)                                                                                                                                                                                                             |
+| `sysctl`            | Security hardening (rp_filter, ICMP, syncookies) + 10GbE/NFS performance (BBR, socket buffers, sunrpc slots)                                                                                                                                                            |
+| `users`             | Admin and service accounts — SSH keys, sudo, group membership for RBAC                                                                                                                                                                                                  |
+| `services`          | NFS, SSH, iSCSI. NFS and iSCSI run but don't autostart: their datasets are locked at boot, so `just ansible nas-unlock` starts them                                                                                                                                     |
+| `datasets`          | ZFS dataset creation + properties (compression, recordsize, atime, sync)                                                                                                                                                                                                |
+| `nfs`               | NFS exports for Kubernetes PVs, media, and backups. Only the k8s nodes (`truenas_k8s_node_ips`) are allowed; `networks` is forced empty                                                                                                                                 |
+| `iscsi`, `firewall` | iSCSI portal, plus an nftables table (`inet homelab`, reapplied by a boot init script) that drops port 3260 (IPv4 and IPv6) from anything but the k8s nodes. The portal listens on all addresses: TrueNAS only binds to static IPs and the NAS address is DHCP-assigned |
+| `snapshots`         | Periodic ZFS snapshot tasks                                                                                                                                                                                                                                             |
+| `smart`             | SMART test schedules (via cron — TrueNAS 25.10 removed the `smart.test` API)                                                                                                                                                                                            |
+| `scrub`             | Pool scrub task                                                                                                                                                                                                                                                         |
+| `ups`               | CyberPower CP1500PFCLCD as NUT master (port 3493 for Talos clients)                                                                                                                                                                                                     |
+
+### Network access
+
+NFS and iSCSI accept only the k8s node IPs in `truenas_k8s_node_ips`
+(`host_vars/hl8/vars.yml`). If a node's IP changes, or a node is added, update
+that list and run `just ansible nas --tags nfs,iscsi`. Otherwise the node can't
+mount volumes.
+
+iSCSI has no CHAP, so the firewall is the access control. TrueNAS has no input
+firewall of its own; the nftables table lives beside Docker's and is reapplied by
+the `homelab: iSCSI firewall` init script. To roll back in an emergency:
+`sudo nft delete table inet homelab` on the NAS. It comes back at the next boot or
+Ansible run.
 
 ## What requires manual setup (one-time)
 

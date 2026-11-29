@@ -350,6 +350,97 @@
       changed_when: true
       tags: [iscsi]
 
+    - name: Set iSCSI portal listen address
+      ansible.builtin.command:
+        argv:
+          - midclt
+          - call
+          - iscsi.portal.update
+          - "{{ (_iscsi_portals.stdout | from_json | first).id }}"
+          - "{{ {'listen': [{'ip': truenas_iscsi_portal_listen}]} | to_json }}"
+      when:
+        - _iscsi_portal_create is not changed
+        - >-
+          (_iscsi_portals.stdout | from_json | first).listen | map(attribute='ip') | list
+          != [truenas_iscsi_portal_listen]
+      changed_when: true
+      tags: [iscsi]
+
+    # TrueNAS has no input firewall. Our own nft table (separate from Docker's)
+    # lets only the k8s nodes reach iSCSI; an init script reapplies it at boot.
+    - name: Build iSCSI firewall command
+      ansible.builtin.set_fact:
+        _iscsi_fw_command: >-
+          /usr/sbin/nft 'add table inet homelab; flush table inet homelab;
+          add chain inet homelab input { type filter hook input priority filter; policy accept; };
+          add rule inet homelab input tcp dport 3260 iifname "lo" accept;
+          add rule inet homelab input tcp dport 3260 ip saddr { {{ truenas_iscsi_allowed_hosts | join(', ') }} } accept;
+          add rule inet homelab input tcp dport 3260 drop'
+      tags: [iscsi, firewall]
+
+    - name: Query init scripts
+      ansible.builtin.command:
+        cmd: midclt call initshutdownscript.query
+      register: _init_scripts
+      changed_when: false
+      check_mode: false
+      tags: [iscsi, firewall]
+
+    - name: Set iSCSI firewall init script fact
+      ansible.builtin.set_fact:
+        _iscsi_fw_script: >-
+          {{ _init_scripts.stdout | from_json
+             | selectattr('comment', 'equalto', 'homelab: iSCSI firewall') | first | default({}) }}
+        _iscsi_fw_payload:
+          type: COMMAND
+          command: "{{ _iscsi_fw_command }}"
+          when: POSTINIT
+          enabled: true
+          timeout: 10
+          comment: "homelab: iSCSI firewall"
+      tags: [iscsi, firewall]
+
+    - name: Create iSCSI firewall init script
+      ansible.builtin.command:
+        argv: [midclt, call, initshutdownscript.create, "{{ _iscsi_fw_payload | to_json }}"]
+      when: _iscsi_fw_script | length == 0
+      changed_when: true
+      tags: [iscsi, firewall]
+
+    - name: Update iSCSI firewall init script
+      ansible.builtin.command:
+        argv:
+          - midclt
+          - call
+          - initshutdownscript.update
+          - "{{ _iscsi_fw_script.id }}"
+          - "{{ _iscsi_fw_payload | to_json }}"
+      when:
+        - _iscsi_fw_script | length > 0
+        - >-
+          _iscsi_fw_script.command != _iscsi_fw_command
+          or _iscsi_fw_script.when != 'POSTINIT'
+          or not _iscsi_fw_script.enabled
+      changed_when: true
+      tags: [iscsi, firewall]
+
+    - name: Read live iSCSI firewall rules
+      ansible.builtin.command:
+        cmd: /usr/sbin/nft list table inet homelab
+      register: _iscsi_fw_before
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      tags: [iscsi, firewall]
+
+    # The command is atomic and idempotent; rerunning it also reverts drift.
+    - name: Apply iSCSI firewall now
+      ansible.builtin.command:
+        argv: [sh, -c, "{{ _iscsi_fw_command }} && /usr/sbin/nft list table inet homelab"]
+      register: _iscsi_fw_after
+      changed_when: _iscsi_fw_after.stdout != _iscsi_fw_before.stdout
+      tags: [iscsi, firewall]
+
     - name: Resolve iSCSI portal ID
       ansible.builtin.set_fact:
         _iscsi_portal_id: >-
@@ -673,6 +764,8 @@
         name: "{{ item.name }}"
         path: "{{ item.path }}"
         hosts: "{{ item.hosts }}"
+        # Empty, so hosts above is the only allow-list (clears any UI-added network).
+        networks: "{{ item.networks | default([]) }}"
         maproot_user: "{{ item.maproot_user }}"
         maproot_group: "{{ item.maproot_group }}"
         state: present
