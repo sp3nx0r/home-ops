@@ -48,7 +48,7 @@ All in `o11y` beside Alertmanager.
 - `app/b2-tool.yaml`: ConfigMap holding a stdlib-only Python script, mounted into Holmes. B2's native API needs `b2_authorize_account` before every call, which a static-auth `type: http` toolset can't do. It exposes `list_buckets`, `bucket_lifecycle` and `recent_file_versions` only.
 - `app/ciliumnetworkpolicy.yaml`:
     - Ingress to holmes `:5050` only from `alert-to-llm` and `holmes-operator`. The `/api/admin/*` endpoints are unauthenticated, so the CNP is their protection.
-    - Egress: kube-apiserver `:6443`, Thanos query, Loki gateway, `192.168.5.70:11437`, `192.168.5.40:443`, the GitHub MCP pod, and `toFQDNs` for `api.backblazeb2.com`, `*.backblazeb2.com`, `api.github.com` and `github.com`. Needs `ndots: 1`.
+    - Egress: kube-apiserver `:6443`, Thanos query, Loki gateway, envoy-internal `:10443` (`llama.${SECRET_DOMAIN}`; sardior `:11437` only admits node IPs), `192.168.5.40:443`, the GitHub MCP pod, and `toFQDNs` for `api.backblazeb2.com`, `*.backblazeb2.com`, `api.github.com` and `github.com`. Needs `ndots: 1`.
 - `checks/healthchecks.yaml` (own `holmesgpt-checks` Kustomization): `ScheduledHealthCheck`s. Daily checks run every 3.5h, offset 15m from the `*/30` sweep, so only one at a time hits the shared model. Prompts name metrics verified in Thanos. The later checks target failure modes from this repo's fix history:
     - `cluster-error-sweep` (every 30m): bad pods, Warning events, failing Flux resources, Loki error spikes, firing alerts.
     - `o11y-pipeline-health` (daily): down targets, missing jobs, stale exporters, Loki volume per source, ruler/rule failures, Thanos lag, Vector errors.

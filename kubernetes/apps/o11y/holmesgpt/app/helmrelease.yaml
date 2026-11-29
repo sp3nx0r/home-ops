@@ -19,8 +19,9 @@ spec:
   interval: 1h
   values:
     additionalEnvVars:
+      # sardior llama-swap via envoy-internal; :11437 on sardior only admits node IPs.
       - name: OPENAI_API_BASE
-        value: http://192.168.5.70:11437/v1
+        value: https://llama.${SECRET_DOMAIN}/v1
       - name: OPENAI_API_KEY
         value: "${SECRET_OLLAMA_API_KEY}"
       # LiteLLM otherwise fetches its model cost map from GitHub at startup.

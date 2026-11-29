@@ -7,7 +7,7 @@ metadata:
 spec:
   # Holmes API :5050. /api/admin/* is unauthenticated, so only alert-to-llm and
   # the operator may reach it. Egress: kube-apiserver (read-only SA), Thanos,
-  # Loki, the GitHub MCP pod, sardior llama-swap, the TrueNAS API and B2.
+  # Loki, the GitHub MCP pod, envoy-internal (sardior llama-swap), the TrueNAS API and B2.
   endpointSelector:
     matchLabels:
       io.kubernetes.pod.namespace: o11y
@@ -70,12 +70,14 @@ spec:
         - ports:
             - port: "8000"
               protocol: TCP
-    # sardior (ms-s1) llama-swap OpenAI API
-    - toCIDR:
-        - 192.168.5.70/32
+    # sardior llama-swap via llama.${SECRET_DOMAIN} (envoy-internal VIP -> :10443)
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: network
+            gateway.envoyproxy.io/owning-gateway-name: envoy-internal
       toPorts:
         - ports:
-            - port: "11437"
+            - port: "10443"
               protocol: TCP
     # TrueNAS REST API (nas.${SECRET_DOMAIN})
     - toCIDR:
