@@ -44,7 +44,7 @@ spec:
 
         - alert: BackblazeBucketNewestObjectStale
           expr: |-
-            (time() * 1000 - backblaze_b2_path_last_upload_seconds{bucket!="sp3nx0r-backups-archive"}) / 1000 > 14 * 24 * 60 * 60
+            time() - backblaze_b2_path_last_upload_timestamp_seconds{bucket!="sp3nx0r-backups-archive"} > 14 * 24 * 60 * 60
           for: 1h
           annotations:
             summary: >-
