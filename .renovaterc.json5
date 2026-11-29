@@ -119,6 +119,12 @@
       versioning: "regex:^b(?<major>\\d+)$",
       minimumReleaseAge: "3 days",
     },
+    {
+      description: "Let llama-swap releases soak before updating",
+      matchDatasources: ["github-releases"],
+      matchPackageNames: ["mostlygeek/llama-swap"],
+      minimumReleaseAge: "3 days",
+    },
     // --- Labels (the base preset adds none) ---
     { matchUpdateTypes: ["major"], addLabels: ["type/major"] },
     { matchUpdateTypes: ["minor"], addLabels: ["type/minor"] },

@@ -69,6 +69,8 @@ llama_user: llama
 llama_install_path: /opt/llama
 llama_models_path: /opt/llama/models
 llama_swap_listen: 127.0.0.1:8090
+# Required by nginx, llama-swap and llama-server alike (same key as Ollama for now).
+llama_swap_api_key: "{{ ollama_api_key }}"
 llama_swap_proxy_listen: "{{ ms_s1_host_ip }}:11437"
 llama_swap_metrics_listen: "{{ ms_s1_host_ip }}:8002"
 # GGUFs pinned to a repo revision and verified by sha256 (the HF LFS oid).
@@ -86,6 +88,14 @@ llama_model_files:
     file: MTP/mtp-Qwen3.8-27B-Q4_0.gguf
     sha256: 50d9ce5a6da381bbcfb31061cf73df94a90e6faf8efeddee379a9cb8f1501c6e
 # Both stay resident (persistent group). Model IDs are what clients request.
+# "<id>:fast" is the same loaded model with thinking off (fast_params), for
+# commit text, summaries and small edits; "?" keys only fill unset params.
+_qwen_fast_params:
+  chat_template_kwargs: { enable_thinking: false }
+  temperature?: 0.7
+  top_p?: 0.8
+  top_k?: 20
+  presence_penalty?: 1.5
 llama_swap_models:
   # Fan-out worker: explore/summarize, small edits, commit/PR text.
   qwen3.6-35b-a3b:
@@ -93,8 +103,9 @@ llama_swap_models:
     args: >-
       --model {{ llama_models_path }}/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf
       --parallel 6 --ctx-size 786432
-      --spec-type draft-mtp --spec-draft-n-max 2
+      --spec-type draft-mtp --spec-draft-n-max 3
       --temp 0.6 --top-p 0.95 --top-k 20 --min-p 0
+    fast_params: "{{ _qwen_fast_params }}"
   # Quality lane: tests, test-fix loops, first-pass review.
   qwen3.8-27b:
     name: Qwen3.8 27B (quality)
@@ -105,6 +116,15 @@ llama_swap_models:
       --model-draft {{ llama_models_path }}/mtp-Qwen3.8-27B-Q4_0.gguf
       --cache-type-k-draft q8_0 --cache-type-v-draft q8_0
       --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0
+    fast_params: "{{ _qwen_fast_params }}"
+
+# -- Host firewall (nftables) ------------------------------------------------
+# Metrics exporters accept scrapes only from the cluster nodes (Prometheus
+# egress is masqueraded to the node IP). Other ports are left open to the LAN.
+ms_s1_metrics_clients:
+  - 192.168.5.50
+  - 192.168.5.51
+  - 192.168.5.52
 
 # -- Bun --------------------------------------------------------------------
 # renovate: datasource=github-releases depName=oven-sh/bun

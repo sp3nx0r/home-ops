@@ -86,12 +86,13 @@ Workstation (T3 Code → OpenCode / Claude Code)
 sardior 192.168.5.70
 ├── nginx :11437 ──→ llama-swap 127.0.0.1:8090 ──┬→ llama-server qwen3.6-35b-a3b (6 slots, MTP)
 │                                                 └→ llama-server qwen3.8-27b   (2 slots, MTP)
-├── nginx :8002  ──→ /metrics, /upstream/<model>/metrics (no auth, like the other exporters)
+├── nginx :8002  ──→ /metrics, /upstream/<model>/metrics (nginx adds the key; firewalled to the nodes)
 ├── nginx :11435 ──→ ollama 127.0.0.1:11434 (mag-mell, nomic-embed-text; unloads after 30m)
 └── nginx :11436 ──→ whisper.cpp
 ```
 
-- The API key is the existing `vault_ollama_api_key`. nginx accepts it as `Authorization: Bearer` (OpenAI clients) or `x-api-key` (Anthropic clients).
+- The API key is `llama_swap_api_key` (currently the same value as `vault_ollama_api_key`). nginx, llama-swap and each llama-server all require it, as `Authorization: Bearer` (OpenAI clients) or `x-api-key` (Anthropic clients).
+- `:11437` forwards only the inference endpoints (`/v1/chat/completions`, `/v1/completions`, `/v1/responses`, `/v1/messages`, `/v1/messages/count_tokens`, `/v1/models`). For llama-swap's UI and admin API, use an SSH tunnel: `ssh -L 8090:127.0.0.1:8090 ubuntu@192.168.5.70`.
 - Prometheus scrapes job `sardior-llama` on `:8002`: llama-swap's system and GPU metrics plus each `llama-server`'s `--metrics` (including MTP acceptance counters). Alert `LlamaModelDown` fires after 5 minutes of `up == 0`.
 - Renovate tracks `llama_cpp_version` by build number (`bNNNNN`, with a 3-day minimum age) and `llama_swap_version`. GGUFs are pinned by repo revision and sha256, and get updated by hand.
 
@@ -186,8 +187,16 @@ T3 Code runs the coding CLIs (Claude Code, Codex, OpenCode) and doesn't supply m
                     "name": "Qwen3.6 35B-A3B (worker)",
                     "limit": { "context": 131072, "output": 16384 }
                 },
+                "qwen3.6-35b-a3b:fast": {
+                    "name": "Qwen3.6 35B-A3B (worker, no thinking)",
+                    "limit": { "context": 131072, "output": 16384 }
+                },
                 "qwen3.8-27b": {
                     "name": "Qwen3.8 27B (quality)",
+                    "limit": { "context": 131072, "output": 32768 }
+                },
+                "qwen3.8-27b:fast": {
+                    "name": "Qwen3.8 27B (quality, no thinking)",
                     "limit": { "context": 131072, "output": 32768 }
                 }
             }
@@ -198,9 +207,29 @@ T3 Code runs the coding CLIs (Claude Code, Codex, OpenCode) and doesn't supply m
 
 Usage guidance:
 
+- Use the `:fast` IDs for commit and PR text, summaries and small mechanical edits. It's the same loaded model with thinking turned off: a commit subject took 0.3 s instead of 24 s (2,013 reasoning tokens) on the worker. Keep thinking on for tests, debugging and review.
 - Give local models narrow, well-specified jobs, for example "summarize how X is wired in these 5 files" or "write tests for function Y", not "understand this repo".
 - In one community test, no local model finished a broad architecture review at 32K–64K context within the time limit. 74–81% of their output went to summarizing history.
 - Keep sessions under about 64K tokens where possible. Prompt processing falls by roughly 30% between 4K and 64K depth.
+
+## Hardening and tuning (2026-11-29, after a review)
+
+Security:
+
+- `captureBuffer: 0`. llama-swap kept full prompt and response bodies in memory, readable without auth from localhost and with the key over `:11437`. Credentials were already redacted, and prompts never reached journald or Loki.
+- `:11437` is an exact-path allowlist of the inference endpoints. The UI, `/logs`, `/upstream/*` and the admin API (unload, pause, profiles) are no longer reachable remotely.
+- llama-swap (`apiKeys`) and llama-server (`LLAMA_API_KEY`) require the key, read from `/etc/llama-swap/env` (root:llama, 0640). Local users on sardior can no longer use the models or the admin API without it.
+- The systemd sandbox now applies to llama-swap and the llama-servers it starts: localhost-only IP access, GPU render node as the only device, `ProtectSystem=strict`, no capabilities, `@system-service` syscall filter, W^X memory.
+- nftables (`inet sardior` table) limits the metrics ports (8000, 8002, 8201, 9100, 9113) to the three cluster nodes. Prometheus egress arrives masqueraded as the node IP. All other ports are unchanged.
+- llama-swap updates now soak for 3 days in Renovate, like llama.cpp.
+
+Resources:
+
+- `<id>:fast` aliases (llama-swap `setParamsByID`) turn thinking off and fill in Qwen's non-thinking sampling defaults, unless the client sets them.
+- The worker's MTP draft length went from 2 to 3 (results below).
+- Superseded llama.cpp builds and downloads are deleted after a successful upgrade.
+
+Not done: TLS, and a key separate from Ollama's (review item 3). Traffic to `:11437` is still plain HTTP on the LAN.
 
 ## Rollback
 

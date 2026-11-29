@@ -19,6 +19,7 @@
 #   just ansible ms-s1 --tags ollama      # only ollama tasks
 #   just ansible ms-s1 --tags llama       # only llama.cpp / llama-swap tasks
 #   just ansible ms-s1 --tags models      # only pull/download models
+#   just ansible ms-s1 --tags firewall    # only the nftables ruleset
 #
 - name: Configure MS-S1 MAX (Ubuntu 26.04 + Ollama)
   hosts: sardior
@@ -42,6 +43,8 @@
 
     - name: Monitoring - node, Ollama and nginx exporters
       ansible.builtin.import_tasks: tasks/ms-s1/monitoring.yml
+    - name: Firewall - restrict exporter ports to the cluster nodes
+      ansible.builtin.import_tasks: tasks/ms-s1/firewall.yml
 
     - name: Validation
       ansible.builtin.import_tasks: tasks/ms-s1/validate.yml
@@ -72,6 +75,11 @@
         state: restarted
         daemon_reload: true
       listen: restart ollama-exporter
+    - name: Reload nftables
+      ansible.builtin.systemd:
+        name: nftables
+        state: reloaded
+      listen: reload nftables
     - name: Restart NUT client
       ansible.builtin.systemd:
         name: nut-client

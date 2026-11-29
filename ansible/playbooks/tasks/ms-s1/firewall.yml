@@ -1,0 +1,49 @@
+---
+# ===== Host firewall (nftables) ===========================================
+# Only the metrics exporters are restricted; the policy stays accept so SSH and
+# the LAN-facing proxies are unaffected. Own table, so other nft users survive.
+
+- name: Install nftables
+  ansible.builtin.apt:
+    name: nftables
+    state: present
+  tags: [firewall]
+
+- name: Configure nftables ruleset
+  vars:
+    _metrics_ports:
+      - "{{ node_exporter_port }}"
+      - "{{ ollama_exporter_port }}"
+      - "{{ stt_exporter_port }}"
+      - "{{ nginx_exporter_port }}"
+      - "{{ llama_swap_metrics_listen.split(':') | last }}"
+  ansible.builtin.copy:
+    dest: /etc/nftables.conf
+    mode: "0644"
+    validate: nft -c -f %s
+    content: |
+      #!/usr/sbin/nft -f
+      # Managed by Ansible (tasks/ms-s1/firewall.yml)
+      destroy table inet sardior
+      table inet sardior {
+          set metrics_clients {
+              type ipv4_addr
+              elements = { {{ ms_s1_metrics_clients | join(', ') }} }
+          }
+
+          chain input {
+              type filter hook input priority filter; policy accept;
+              iif "lo" accept
+              tcp dport { {{ _metrics_ports | join(', ') }} } ip saddr @metrics_clients accept
+              tcp dport { {{ _metrics_ports | join(', ') }} } reject with tcp reset
+          }
+      }
+  notify: reload nftables
+  tags: [firewall]
+
+- name: Enable and start nftables
+  ansible.builtin.systemd:
+    name: nftables
+    enabled: true
+    state: started
+  tags: [firewall]
