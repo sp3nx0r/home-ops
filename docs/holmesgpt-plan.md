@@ -70,7 +70,7 @@ The old directory has only a stray `ocirepository.yaml` (the app was removed in 
 - `POST /healthcheck` (operator webhook destination): format the failed-check payload for Discord. The payload schema is undocumented. Log the raw body on the first run and tighten the formatter after that.
 - A single worker queue, so at most 2 investigations run at once against sardior. `/api/chat` timeout 600s.
 - Alertmanager gets an `alert-to-llm` receiver (`webhook_configs`, `send_resolved: false`) as a `continue: true` route on `severity=~warning|critical`, so the normal Discord alert still fires first.
-- CNP: ingress from Alertmanager and holmes-operator on `:8080`. Egress to holmes `:5050` and `discord.com`.
+- CNP: ingress from Alertmanager, holmes-operator and the Holmes pod on `:8080` (Holmes, not the operator, sends check results to the webhook destination). Egress to holmes `:5050` and `discord.com`.
 
 ### `o11y/holmes-discord/` (chat in `#holmes`)
 
