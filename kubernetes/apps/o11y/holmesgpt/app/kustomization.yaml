@@ -9,3 +9,9 @@ resources:
   - ./helmrelease.yaml
   - ./helmrepository.yaml
   - ./secret.sops.yaml
+configMapGenerator:
+  - name: holmesgpt-patches
+    files:
+      - ./resources/sitecustomize.py
+generatorOptions:
+  disableNameSuffixHash: true
