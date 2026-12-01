@@ -41,7 +41,7 @@ All in `o11y` beside Alertmanager.
     - `modelList.qwen-fast: {model: openai/qwen3.6-35b-a3b, api_base: "{{ env.OPENAI_API_BASE }}", api_key: "{{ env.OPENAI_API_KEY }}", temperature: 0}`
     - `toolsets`: `kubernetes/core`, `kubernetes/logs`, `prometheus/metrics` (Thanos URL), `grafana/loki` (gateway URL), the custom `b2` toolset and an `alertmanager` toolset enabled: two parameterless tools (`alertmanager_alerts`, `alertmanager_silences`) backed by `alertmanager.py` in the tools ConfigMap. A generic `http` toolset looped on qwen's malformed URLs and jq filters. Prometheus `ALERTS` ignores silences, so checks read unsilenced alerts from Alertmanager: silencing an alert tells Holmes it's acknowledged. `bash`, `internet` and `robusta` disabled.
     - `additionalEnvVars` from `holmesgpt-secret`: `OPENAI_API_KEY` and `B2_*`. `apiAuth.existingSecret: holmesgpt-secret` (chart ≥ 0.49.0) feeds its `apiKey`, the same key alert-to-llm and holmes-discord send, to both Holmes and the operator. `OVERRIDE_MAX_CONTENT_SIZE`/`OVERRIDE_MAX_OUTPUT_TOKEN` match llama-swap's 128K context so Holmes compacts instead of overflowing.
-    - `operator.enabled: true`, `operator.holmesApiTimeout: 900` (a real check takes ~5 min on qwen; on timeout the operator retries the whole check). `podSecurityContext`/`containerSecurityContext`: non-root, drop ALL.
+    - `operator.enabled: true`, `operator.holmesApiTimeout: 1800` (a check takes 5-15 min on qwen; Holmes keeps running after a client timeout and the operator retries, so a short timeout stacks concurrent runs until llama-swap returns 429). `podSecurityContext`/`containerSecurityContext`: non-root, drop ALL.
     - `sitecustomize.py` (`holmesgpt-patches` ConfigMap on `PYTHONPATH`) sends health checks down Holmes's Gemini two-phase path. Holmes otherwise sends `tools` and a JSON-schema `response_format` in one request, llama.cpp constrains the first token to the schema, and qwen returns a verdict in ~3s without calling a tool. Check on each bump whether `holmes/checks/checks.py` still keys this on `_is_gemini_route` or has made it configurable.
     - `mcpAddons.github.enabled: true`, `auth.githubApp.secretName: holmesgpt-github-app`, `config.tools` allowlist: read tools plus `create_issue`, `add_issue_comment`, `create_branch`, `create_or_update_file`, `push_files` and `create_pull_request` (no merge, delete, fork, review or PR-state tools). `llmInstructions` names the repo and the PR steps: branch `holmes/<topic>` from `main`, commit there, draft PR, and writes only when the owner asks in chat.
 - `app/secret.sops.yaml`, `app/github-app-secret.sops.yaml`.
@@ -49,8 +49,8 @@ All in `o11y` beside Alertmanager.
 - `app/ciliumnetworkpolicy.yaml`:
     - Ingress to holmes `:5050` only from `alert-to-llm`, `holmes-operator` and `holmes-discord`. Holmes runs without an API key, so the CNP is the protection for every endpoint.
     - Egress: kube-apiserver `:6443`, Thanos query, Alertmanager `:9093` (allowed in the kube-prometheus-stack `alertmanager` CNP too), Loki gateway, envoy-internal `:10443` (`llama.${SECRET_DOMAIN}`; sardior `:11437` only admits node IPs), the GitHub MCP pod, and `toFQDNs` for `api.backblazeb2.com`, `*.backblazeb2.com`, `api.github.com` and `github.com`. Needs `ndots: 1`.
-- `checks/healthchecks.yaml` (own `holmesgpt-checks` Kustomization): `ScheduledHealthCheck`s. Daily checks run every 3.5h, offset 15m from the `*/30` sweep, so only one at a time hits the shared model. Prompts name metrics verified in Thanos. The later checks target failure modes from this repo's fix history:
-    - `cluster-error-sweep` (every 30m): bad pods, Warning events, failing Flux resources, Loki error spikes, firing alerts.
+- `checks/healthchecks.yaml` (own `holmesgpt-checks` Kustomization): `ScheduledHealthCheck`s. Daily checks run every 3.5h, offset 15m from the hourly sweep, so only one at a time hits the shared model. Prompts name metrics verified in Thanos. The later checks target failure modes from this repo's fix history:
+    - `cluster-error-sweep` (hourly): bad pods, Warning events, failing Flux resources, Loki error spikes, firing alerts.
     - `o11y-pipeline-health` (daily): down targets, missing jobs, stale exporters, Loki volume per source, ruler/rule failures, Thanos lag, Vector errors.
     - `edge-and-dns-health` (daily): certificates, external-dns, cloudflared, Gateway/HTTPRoute/SecurityPolicy status, 5xx, Gatus, LB IPs, CoreDNS.
     - `backup-health` (daily): Volsync last-sync age and mover/cache-scrub job hygiene, TrueNAS snapshot/replication tasks, B2 freshness.
@@ -135,7 +135,7 @@ HolmesGPT replaces the unbuilt Hermes-based `kube-agent` design. Its threat mode
 ## Also from kube-agent
 
 - **Metric triggers**: add a `PrometheusRule` beside `alert-to-llm` for container OOMKilled, `ImagePullBackOff`/`ErrImagePull` and a high restart rate, unless kube-prometheus-stack defaults already cover them. These flow through the same alert path.
-- **Cluster error sweep**: a `ScheduledHealthCheck` every 30m that looks for bad pods, Warning events, failing Flux resources and error spikes in Loki, then cross-checks firing alerts. It replaces Hermes's cron sweep.
+- **Cluster error sweep**: an hourly `ScheduledHealthCheck` that looks for bad pods, Warning events, failing Flux resources and error spikes in Loki, then cross-checks firing alerts. It replaces Hermes's cron sweep.
 - Replace the commented `kube-agent` receiver stub in the kube-prometheus-stack HelmRelease with the `alert-to-llm` receiver.
 
 ## Implementation notes

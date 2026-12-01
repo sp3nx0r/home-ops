@@ -190,7 +190,8 @@ spec:
           Never edit *.sops.yaml files or .github/workflows. Never merge, close or approve PRs.
     operator:
       enabled: true
-      # Checks run a full local-model tool loop (~5 min); a timeout retries the whole check.
-      holmesApiTimeout: 900
+      # Checks take 5-15 min on the shared model. Holmes keeps running after a client timeout and the
+      # operator retries, so a short timeout stacks concurrent runs until llama-swap returns 429.
+      holmesApiTimeout: 1800
       cleanupCompletedChecks: true
       completedCheckTTLHours: 72
