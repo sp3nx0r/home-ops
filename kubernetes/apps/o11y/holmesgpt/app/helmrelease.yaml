@@ -140,11 +140,17 @@ spec:
         type: http
         enabled: true
         description: Read-only Alertmanager API for active alerts and silences
+        # Exact URLs: the allowlist rejects any other host, port or path, and qwen loops on refusals.
         llm_instructions: |-
-          Use GET /api/v2/alerts?active=true&silenced=false&inhibited=false for the alerts that
-          need attention. An alert with status.state "suppressed" (silenced or inhibited) has been
-          acknowledged by the owner: mention it if relevant, but never treat it as a problem or
-          fail a check on it. GET /api/v2/silences shows who silenced what and why.
+          Copy these URLs exactly; any other host, port or path is rejected.
+          Alerts that need attention:
+          http://kube-prometheus-stack-alertmanager.o11y.svc.cluster.local:9093/api/v2/alerts?active=true&silenced=false&inhibited=false
+          Silences (who silenced what and why):
+          http://kube-prometheus-stack-alertmanager.o11y.svc.cluster.local:9093/api/v2/silences
+          An alert with status.state "suppressed" (silenced or inhibited) has been acknowledged by
+          the owner: mention it if relevant, but never treat it as a problem or fail a check on it.
+          Call each URL once. If a call errors, don't retry it: use Prometheus
+          ALERTS{alertstate="firing"} instead and say silences couldn't be checked.
         config:
           endpoints:
             - hosts: ["http://kube-prometheus-stack-alertmanager.o11y.svc.cluster.local:9093"]
