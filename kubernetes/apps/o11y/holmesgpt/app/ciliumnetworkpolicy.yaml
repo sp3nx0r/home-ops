@@ -7,7 +7,7 @@ metadata:
 spec:
   # Holmes API :5050. /api/admin/* is unauthenticated, so only alert-to-llm,
   # holmes-discord and the operator may reach it. Egress: kube-apiserver (read-only SA), Thanos,
-  # Loki, the GitHub MCP pod, envoy-internal (sardior llama-swap) and B2.
+  # Alertmanager, Loki, the GitHub MCP pod, envoy-internal (sardior llama-swap) and B2.
   endpointSelector:
     matchLabels:
       io.kubernetes.pod.namespace: o11y
@@ -55,6 +55,14 @@ spec:
       toPorts:
         - ports:
             - port: "9090"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: o11y
+            app.kubernetes.io/name: alertmanager
+      toPorts:
+        - ports:
+            - port: "9093"
               protocol: TCP
     - toEndpoints:
         - matchLabels:
