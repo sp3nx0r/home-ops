@@ -39,3 +39,49 @@ data:
         print(json.dumps(out, indent=1))
 
     main()
+  alertmanager.py: |
+    """Read-only Alertmanager summary for Holmes. Stdlib only, no parameters to get wrong."""
+    import json, os, sys, urllib.request
+
+    AM = os.environ.get("ALERTMANAGER_URL", "http://kube-prometheus-stack-alertmanager.o11y.svc.cluster.local:9093")
+    # Always-firing meta alerts, never a problem.
+    META = {"Watchdog", "InfoInhibitor"}
+
+    def get(path):
+        with urllib.request.urlopen(AM + path, timeout=20) as r:
+            return json.load(r)
+
+    def alerts():
+        silences = {s["id"]: s for s in get("/api/v2/silences")}
+        attention, acked = [], []
+        for a in get("/api/v2/alerts?active=true&silenced=true&inhibited=true"):
+            l = a["labels"]
+            if l.get("alertname") in META:
+                continue
+            extra = {k: v for k, v in l.items() if k not in ("alertname", "severity", "prometheus")}
+            line = f'{l.get("alertname")} severity={l.get("severity", "-")} since={a["startsAt"][:16]} {json.dumps(extra)}'
+            summary = a.get("annotations", {}).get("summary")
+            if summary:
+                line += f" - {summary}"
+            st = a["status"]
+            if st["state"] == "suppressed":
+                why = [f'silenced by {silences[i]["createdBy"] or "owner"}: {silences[i]["comment"]}' for i in st["silencedBy"] if i in silences]
+                if st["inhibitedBy"]:
+                    why.append("inhibited")
+                acked.append(f"{line} [{'; '.join(why) or 'suppressed'}]")
+            else:
+                attention.append(line)
+        print(f"NEEDS ATTENTION ({len(attention)}):")
+        print("\n".join(attention) or "none")
+        print(f"ACKNOWLEDGED - silenced or inhibited by the owner, never a problem ({len(acked)}):")
+        print("\n".join(acked) or "none")
+
+    def silences():
+        active = [s for s in get("/api/v2/silences") if s["status"]["state"] == "active"]
+        for s in active:
+            m = " ".join(f'{x["name"]}{"=~" if x["isRegex"] else "="}{x["value"]}' for x in s["matchers"])
+            print(f'{m} until={s["endsAt"][:16]} by={s["createdBy"] or "owner"}: {s["comment"]}')
+        if not active:
+            print("no active silences")
+
+    {"alerts": alerts, "silences": silences}[sys.argv[1]]()

@@ -135,27 +135,20 @@ spec:
         enabled: false
       connectivity_check:
         enabled: false
-      # Prometheus ALERTS ignores silences; Alertmanager knows which alerts the owner acknowledged.
+      # Prometheus ALERTS ignores silences. Fixed, parameterless tools: qwen looped on the http
+      # toolset's free-form URL and jq arguments.
       alertmanager:
-        type: http
-        enabled: true
-        description: Read-only Alertmanager API for active alerts and silences
-        # Exact URLs: the allowlist rejects any other host, port or path, and qwen loops on refusals.
-        llm_instructions: |-
-          Copy these URLs exactly; any other host, port or path is rejected.
-          Alerts that need attention:
-          http://kube-prometheus-stack-alertmanager.o11y.svc.cluster.local:9093/api/v2/alerts?active=true&silenced=false&inhibited=false
-          Silences (who silenced what and why):
-          http://kube-prometheus-stack-alertmanager.o11y.svc.cluster.local:9093/api/v2/silences
-          An alert with status.state "suppressed" (silenced or inhibited) has been acknowledged by
-          the owner: mention it if relevant, but never treat it as a problem or fail a check on it.
-          Call each URL once. If a call errors, don't retry it: use Prometheus
-          ALERTS{alertstate="firing"} instead and say silences couldn't be checked.
-        config:
-          endpoints:
-            - hosts: ["http://kube-prometheus-stack-alertmanager.o11y.svc.cluster.local:9093"]
-              paths: ["/api/v2/alerts", "/api/v2/silences"]
-              methods: ["GET"]
+        description: Read-only Alertmanager summary of active alerts and silences
+        tools:
+          - name: alertmanager_alerts
+            description: >-
+              Active alerts from Alertmanager, split into NEEDS ATTENTION and ACKNOWLEDGED
+              (silenced or inhibited by the owner). Acknowledged alerts are never a problem and
+              never a reason to fail a check. Call once; takes no arguments.
+            command: python3 /opt/holmes-tools/alertmanager.py alerts
+          - name: alertmanager_silences
+            description: Active Alertmanager silences with matchers, expiry and the owner's comment. Takes no arguments.
+            command: python3 /opt/holmes-tools/alertmanager.py silences
       # No truenas toolset: 25.10 REST returns 403 to read-only-admin API keys (docs/holmesgpt-plan.md).
       b2:
         description: Read-only Backblaze B2 queries for the TrueNAS offsite backup buckets
