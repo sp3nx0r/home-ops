@@ -133,6 +133,21 @@ spec:
         enabled: false
       connectivity_check:
         enabled: false
+      # Prometheus ALERTS ignores silences; Alertmanager knows which alerts the owner acknowledged.
+      alertmanager:
+        type: http
+        enabled: true
+        description: Read-only Alertmanager API for active alerts and silences
+        llm_instructions: |-
+          Use GET /api/v2/alerts?active=true&silenced=false&inhibited=false for the alerts that
+          need attention. An alert with status.state "suppressed" (silenced or inhibited) has been
+          acknowledged by the owner: mention it if relevant, but never treat it as a problem or
+          fail a check on it. GET /api/v2/silences shows who silenced what and why.
+        config:
+          endpoints:
+            - hosts: ["http://kube-prometheus-stack-alertmanager.o11y.svc.cluster.local:9093"]
+              paths: ["/api/v2/alerts", "/api/v2/silences"]
+              methods: ["GET"]
       # No truenas toolset: 25.10 REST returns 403 to read-only-admin API keys (docs/holmesgpt-plan.md).
       b2:
         description: Read-only Backblaze B2 queries for the TrueNAS offsite backup buckets
