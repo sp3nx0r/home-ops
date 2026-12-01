@@ -41,7 +41,8 @@ All in `o11y` beside Alertmanager.
     - `modelList.qwen-fast: {model: openai/qwen3.6-35b-a3b, api_base: "{{ env.OPENAI_API_BASE }}", api_key: "{{ env.OPENAI_API_KEY }}", temperature: 0}`
     - `toolsets`: `kubernetes/core`, `kubernetes/logs`, `prometheus/metrics` (Thanos URL), `grafana/loki` (gateway URL) and the custom `b2` toolset enabled. `bash`, `internet` and `robusta` disabled.
     - `additionalEnvVars` from `holmesgpt-secret`: `OPENAI_API_KEY` and `B2_*`. No `HOLMES_API_KEY`: the operator (chart 0.48.0) can't send one and got 401 on every check, so the CNP is the only gate on `/api/*`. `OVERRIDE_MAX_CONTENT_SIZE`/`OVERRIDE_MAX_OUTPUT_TOKEN` match llama-swap's 128K context so Holmes compacts instead of overflowing.
-    - `operator.enabled: true`. `podSecurityContext`/`containerSecurityContext`: non-root, drop ALL.
+    - `operator.enabled: true`, `operator.holmesApiTimeout: 900` (a real check takes ~5 min on qwen; on timeout the operator retries the whole check). `podSecurityContext`/`containerSecurityContext`: non-root, drop ALL.
+    - `sitecustomize.py` (`holmesgpt-patches` ConfigMap on `PYTHONPATH`) sends health checks down Holmes's Gemini two-phase path. Holmes otherwise sends `tools` and a JSON-schema `response_format` in one request, llama.cpp constrains the first token to the schema, and qwen returns a verdict in ~3s without calling a tool. Check on each bump whether `holmes/checks/checks.py` still keys this on `_is_gemini_route` or has made it configurable.
     - `mcpAddons.github.enabled: true`, `auth.githubApp.secretName: holmesgpt-github-app`, `config.toolsets: repos,issues,pull_requests`.
 - `app/secret.sops.yaml`, `app/github-app-secret.sops.yaml`.
 - `app/b2-tool.yaml`: ConfigMap holding a stdlib-only Python script, mounted into Holmes. B2's native API needs `b2_authorize_account` before every call, which a static-auth `type: http` toolset can't do. It exposes `list_buckets`, `bucket_lifecycle` and `recent_file_versions` only.
@@ -149,5 +150,6 @@ HolmesGPT replaces the unbuilt Hermes-based `kube-agent` design. Its threat mode
 
 - **Operator is alpha.** CRD fields can change between chart versions, so read the changelogs before merging Renovate bumps.
 - **Re-enable `HOLMES_API_KEY` when the operator supports it.** Dropped in #850 because the 0.48.0 operator sends no key (`holmes_operator/client/holmes_api_client.py` has no auth header; `config.py` reads no key env var). On each chart bump, check the operator for an API-key setting. When one exists, put `HOLMES_API_KEY` back in `holmesgpt-secret`, pass it to the operator, and confirm `/api/checks/execute` returns 200. alert-to-llm and holmes-discord still send their key.
+- **Local patch on Holmes check execution.** `sitecustomize.py` hooks `holmes.checks.checks`; a rename or refactor upstream silently drops it (checks go back to ~3s with no tool calls). After each bump, confirm the Holmes log prints `sitecustomize: health checks use the two-phase path` and checks take minutes.
 - **Small-model quality.** Investigations may be shallow or hallucinate tool output. Switching `alert-to-llm` to `qwen3.8-27b` for critical alerts is a one-line change.
 - **Load on sardior.** An alert storm is capped by the adapter queue and fingerprint dedupe.

@@ -39,6 +39,9 @@ spec:
       # The periodic toolset status refresh errors every cycle without it.
       - name: CLUSTER_NAME
         value: securimancy
+      # Image default plus /opt/holmes-patches, which loads sitecustomize.py (two-phase health checks).
+      - name: PYTHONPATH
+        value: :.:/app/holmes:/opt/holmes-patches
     # Chart enables it when it detects Robusta SaaS; never wanted here.
     enableTelemetry: false
     # Read-only access to CRDs the health checks inspect (no Secrets).
@@ -96,9 +99,15 @@ spec:
       - name: b2-tool
         configMap:
           name: holmesgpt-b2-tool
+      - name: patches
+        configMap:
+          name: holmesgpt-patches
     additionalVolumeMounts:
       - name: b2-tool
         mountPath: /opt/holmes-tools
+        readOnly: true
+      - name: patches
+        mountPath: /opt/holmes-patches
         readOnly: true
     toolsets:
       kubernetes/core:
@@ -146,5 +155,7 @@ spec:
           toolsets: repos,issues,pull_requests
     operator:
       enabled: true
+      # Checks run a full local-model tool loop (~5 min); a timeout retries the whole check.
+      holmesApiTimeout: 900
       cleanupCompletedChecks: true
       completedCheckTTLHours: 72

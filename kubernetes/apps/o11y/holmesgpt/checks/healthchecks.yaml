@@ -7,7 +7,7 @@ metadata:
   name: cluster-error-sweep
 spec:
   schedule: "*/30 * * * *"
-  timeout: 300
+  timeout: 900
   mode: alert
   query: >-
     Sweep the cluster for problems. Find pods that are not Ready, crash-looping or
@@ -28,7 +28,7 @@ metadata:
   name: resource-review
 spec:
   schedule: "15 14 * * *"
-  timeout: 300
+  timeout: 900
   mode: alert
   query: >-
     Review the last 24 hours of cluster resourcing and errors. Prometheus: containers
@@ -55,7 +55,7 @@ metadata:
   name: backup-health
 spec:
   schedule: "45 3 * * *"
-  timeout: 300
+  timeout: 900
   mode: alert
   query: >-
     Check backups end to end. Volsync ReplicationSources: any whose last sync is older
@@ -81,7 +81,7 @@ metadata:
   name: storage-health
 spec:
   schedule: "15 7 * * *"
-  timeout: 300
+  timeout: 900
   mode: alert
   query: >-
     Check storage health. TrueNAS (no API access; truenas-exporter metrics and NAS syslog in
@@ -113,7 +113,7 @@ spec:
     selector: {}
   delaySeconds: 600
   cooldownSeconds: 3600
-  timeout: 300
+  timeout: 900
   mode: alert
   query: >-
     Deployment {{ .deployment }} in {{ .namespace }} rolled out {{ .new.image }} (was {{
@@ -131,7 +131,7 @@ metadata:
   name: security-triage
 spec:
   schedule: "45 17 * * *"
-  timeout: 300
+  timeout: 900
   mode: alert
   query: >-
     Triage security signals from the last 24 hours. Do not hunt for new threats. List
@@ -154,7 +154,7 @@ metadata:
   name: hubble-drop-review
 spec:
   schedule: "15 21 * * *"
-  timeout: 300
+  timeout: 900
   mode: alert
   query: >-
     Review Cilium/Hubble policy drops from the last 24 hours. Use Prometheus
@@ -182,7 +182,7 @@ metadata:
   name: o11y-pipeline-health
 spec:
   schedule: "15 0 * * *"
-  timeout: 300
+  timeout: 900
   mode: alert
   query: >-
     Check that monitoring itself still works; other checks are blind without it.
@@ -211,7 +211,7 @@ metadata:
   name: edge-and-dns-health
 spec:
   schedule: "45 10 * * *"
-  timeout: 300
+  timeout: 900
   mode: alert
   query: >-
     Check ingress, DNS and TLS. cert-manager: certmanager_certificate_ready_status not
@@ -241,7 +241,7 @@ metadata:
   name: gitops-drift
 spec:
   schedule: "45 5 * * 0"
-  timeout: 300
+  timeout: 900
   mode: alert
   query: >-
     Weekly GitOps and upgrade drift review. Flux: Kustomizations or HelmReleases
@@ -264,7 +264,7 @@ metadata:
   name: policy-coverage
 spec:
   schedule: "45 19 * * 3"
-  timeout: 300
+  timeout: 900
   mode: alert
   query: >-
     Weekly policy and exposure coverage review. The cluster is Cilium default-deny, so
