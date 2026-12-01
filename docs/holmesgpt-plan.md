@@ -6,17 +6,17 @@ Run [HolmesGPT](https://github.com/HolmesGPT/holmesgpt) in-cluster as a read-onl
 
 ## Decisions
 
-| Topic             | Choice                                                                                                                                                                |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Mode              | In-cluster only, `robusta/holmes` chart `0.48.0` (Helm repo, not OCI). No Robusta platform.                                                                           |
-| Operator          | `operator.enabled: true`. Installs the `HealthCheck`, `ScheduledHealthCheck` and `TriggeredHealthCheck` CRDs (`holmesgpt.dev/v1alpha1`, alpha).                       |
-| Model             | `openai/qwen3.6-35b-a3b` at `http://192.168.5.70:11437/v1` with the existing sardior API key. Fast (84 tok/s) and 6 slots, so it doesn't starve coding sessions.      |
-| Alert trigger     | `alert-to-zeroclaw` is renamed to **`alert-to-llm`** and rebuilt: Alertmanager webhook → Holmes `/api/chat` → Discord.                                                |
-| Output            | Discord, via `alert-to-llm` (Holmes has no Discord destination). Operator checks use the `webhook` destination pointed at `alert-to-llm`.                             |
-| Kubernetes access | Chart default ClusterRole (`k8sRBAC: false`): get/list/watch only, no Secrets. Verified with `helm template`.                                                         |
-| GitHub            | `mcpAddons.github` with a GitHub App installed only on `home-ops`: contents read, issues + pull requests write. `config.tools` allowlist, no merge or push to `main`. |
-| B2 / TrueNAS      | Exporter metrics through Prometheus, NAS syslog through Loki, plus a read-only B2 API toolset. No TrueNAS API toolset yet (below).                                    |
-| `bash` toolset    | Disabled (the chart enables it by default).                                                                                                                           |
+| Topic             | Choice                                                                                                                                                                                     |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Mode              | In-cluster only, `robusta/holmes` chart `0.48.0` (Helm repo, not OCI). No Robusta platform.                                                                                                |
+| Operator          | `operator.enabled: true`. Installs the `HealthCheck`, `ScheduledHealthCheck` and `TriggeredHealthCheck` CRDs (`holmesgpt.dev/v1alpha1`, alpha).                                            |
+| Model             | `openai/qwen3.6-35b-a3b` at `http://192.168.5.70:11437/v1` with the existing sardior API key. Fast (84 tok/s) and 6 slots, so it doesn't starve coding sessions.                           |
+| Alert trigger     | `alert-to-zeroclaw` is renamed to **`alert-to-llm`** and rebuilt: Alertmanager webhook → Holmes `/api/chat` → Discord.                                                                     |
+| Output            | Discord, via `alert-to-llm` (Holmes has no Discord destination). Operator checks use the `webhook` destination pointed at `alert-to-llm`.                                                  |
+| Kubernetes access | Chart default ClusterRole (`k8sRBAC: false`): get/list/watch only, no Secrets. Verified with `helm template`.                                                                              |
+| GitHub            | `mcpAddons.github` with a GitHub App installed only on `home-ops`: contents, issues and pull requests write. `config.tools` allowlist (no merge); the `main` ruleset blocks direct pushes. |
+| B2 / TrueNAS      | Exporter metrics through Prometheus, NAS syslog through Loki, plus a read-only B2 API toolset. No TrueNAS API toolset yet (below).                                                         |
+| `bash` toolset    | Disabled (the chart enables it by default).                                                                                                                                                |
 
 ## Architecture
 
@@ -43,7 +43,7 @@ All in `o11y` beside Alertmanager.
     - `additionalEnvVars` from `holmesgpt-secret`: `OPENAI_API_KEY` and `B2_*`. No `HOLMES_API_KEY`: the operator (chart 0.48.0) can't send one and got 401 on every check, so the CNP is the only gate on `/api/*`. `OVERRIDE_MAX_CONTENT_SIZE`/`OVERRIDE_MAX_OUTPUT_TOKEN` match llama-swap's 128K context so Holmes compacts instead of overflowing.
     - `operator.enabled: true`, `operator.holmesApiTimeout: 900` (a real check takes ~5 min on qwen; on timeout the operator retries the whole check). `podSecurityContext`/`containerSecurityContext`: non-root, drop ALL.
     - `sitecustomize.py` (`holmesgpt-patches` ConfigMap on `PYTHONPATH`) sends health checks down Holmes's Gemini two-phase path. Holmes otherwise sends `tools` and a JSON-schema `response_format` in one request, llama.cpp constrains the first token to the schema, and qwen returns a verdict in ~3s without calling a tool. Check on each bump whether `holmes/checks/checks.py` still keys this on `_is_gemini_route` or has made it configurable.
-    - `mcpAddons.github.enabled: true`, `auth.githubApp.secretName: holmesgpt-github-app`, `config.toolsets: repos,issues,pull_requests`.
+    - `mcpAddons.github.enabled: true`, `auth.githubApp.secretName: holmesgpt-github-app`, `config.tools` allowlist: read tools plus `create_issue`, `add_issue_comment`, `create_branch`, `create_or_update_file`, `push_files` and `create_pull_request` (no merge, delete, fork, review or PR-state tools). `llmInstructions` names the repo and the PR steps: branch `holmes/<topic>` from `main`, commit there, draft PR, and writes only when the owner asks in chat.
 - `app/secret.sops.yaml`, `app/github-app-secret.sops.yaml`.
 - `app/b2-tool.yaml`: ConfigMap holding a stdlib-only Python script, mounted into Holmes. B2's native API needs `b2_authorize_account` before every call, which a static-auth `type: http` toolset can't do. It exposes `list_buckets`, `bucket_lifecycle` and `recent_file_versions` only.
 - `app/ciliumnetworkpolicy.yaml`:
@@ -79,7 +79,7 @@ The old directory has only a stray `ocirepository.yaml` (the app was removed in 
 - Holmes's `/api/chat` is stateless (its server-side conversation store is the Robusta platform), so the bot keeps thread state on a 1Gi `iscsi` PVC: one JSON file per thread with status, full history (including tool output), the last message handled and a `pending` list of questions in flight. `pending` is written before asking Holmes and cleared after the answer posts, so on every reconnect the bot retries in-flight questions and answers owner messages posted while it was down (threads and `#holmes` mentions).
 - `stop`, `done`, `close`, `ack` or a ✅ reaction from the owner closes a thread: its state file is deleted immediately and the thread archived, so only open threads are kept. Plain messages in a closed thread are ignored; an @mention there starts it over without context. Open threads close after 7 idle days. The PVC isn't backed up: losing it only drops context. Reactions need the `GUILD_MESSAGE_REACTIONS` intent (not privileged).
 - Stdlib-only Python from a ConfigMap, like `alert-to-llm`: a minimal WebSocket client for the Discord gateway plus REST, so nothing is installed at runtime.
-- Guardrails: answers only `DISCORD_OWNER_ID`, only in `DISCORD_CHANNEL_ID` and its own threads. One question at a time (shared model). Replies send `allowed_mentions: {parse: []}` so model output can't ping anyone. The prompt allows GitHub writes only when the owner asks in the conversation.
+- Guardrails: answers only `DISCORD_OWNER_ID`, only in `DISCORD_CHANNEL_ID` and its own threads. One question at a time (shared model). Replies send `allowed_mentions: {parse: []}` so model output can't ping anyone. The prompt allows GitHub writes (issues, comments, draft PRs) only when the owner asks in the conversation. alert-to-llm may open one issue per alert, never branches or PRs.
 - Outbound only: no public endpoint. CNP egress to Holmes `:5050`, `discord.com` and `*.discord.gg`. `/healthz` fails when gateway heartbeats stop, so the liveness probe restarts a wedged session. `Recreate` strategy: one gateway session per token.
 
 ## TrueNAS and B2 access
@@ -140,7 +140,7 @@ HolmesGPT replaces the unbuilt Hermes-based `kube-agent` design. Its threat mode
 
 ## Implementation notes
 
-- **The GitHub App has Contents read.** Holmes can open and comment on issues and PRs, but it can't push branches. That means no fix PRs for now, and nothing it could merge. If you later want draft fix PRs, grant Contents write and add the `main` ruleset first.
+- **The GitHub App has Contents write, so Holmes can open draft fix PRs.** The `main` ruleset (PR with 1 approval, no force-push or deletion, bypass only for the owner) means it can't push to `main` or get a PR merged on its own, and the tool allowlist has no merge tool. Prompt injection can still put a malicious branch or PR in front of you: review Holmes PRs like any outside contribution.
 - **`k8sRBAC` must stay `false`.** Setting it `true` makes the chart disable `kubernetes/core` and `kubernetes/logs`.
 - **The Thanos and Loki CNPs now admit `app: holmes`**, and Alertmanager's egress admits `alert-to-llm`.
 - **Security detections (`category=security`) are not sent to Holmes**, because their labels carry attacker-controlled text.
