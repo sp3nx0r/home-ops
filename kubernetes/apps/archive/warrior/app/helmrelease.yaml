@@ -1,4 +1,3 @@
----
 # yaml-language-server: $schema=https://raw.githubusercontent.com/bjw-s-labs/helm-charts/main/charts/other/app-template/schemas/helmrelease-helm-v2.schema.json
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -53,7 +52,7 @@ spec:
                 memory: 256Mi
                 ephemeral-storage: 1Gi
               limits:
-                memory: 2Gi
+                memory: 4Gi
                 ephemeral-storage: 60Gi
     defaultPodOptions:
       automountServiceAccountToken: false
