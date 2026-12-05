@@ -119,7 +119,7 @@ spec:
     storage:
       image:
         repository: quay.io/kubescape/storage
-        tag: v0.0.423@sha256:481b945faece95b0cc54e471d2fd91cd79e2c1f954931a9ff120cdb17a1aad13
+        tag: v0.0.425@sha256:d38d6529a986081e7d10dddb793059fc0e960ddda58726edd38c2f44182b6885
       resources:
         requests:
           cpu: 200m
@@ -134,7 +134,7 @@ spec:
     nodeAgent:
       image:
         repository: quay.io/kubescape/node-agent
-        tag: v0.3.358@sha256:2dee5bf0a8c2092027e2a2b55e8ece3c5f61be0695d766db79dd26e097fc64a8
+        tag: v0.3.399@sha256:17ea94a5fdff6d658225f2a97c7feb57453e47491638795fc85499745de66c52
       resources:
         requests:
           cpu: 100m
