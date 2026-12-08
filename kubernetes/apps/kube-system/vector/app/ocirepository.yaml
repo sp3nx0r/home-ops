@@ -10,6 +10,6 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    tag: 0.62.1
-    digest: sha256:cad5d374e29a8baeb7c322e567bd5df27fc6f45ee0041f69901a3268ae1c7e4e
+    tag: 0.63.0
+    digest: sha256:5c801776f1fa8bba2ca14d0041e7516a603d068c70090db0c8b24d3b9c22954a
   url: oci://ghcr.io/vectordotdev/helm-charts/vector
