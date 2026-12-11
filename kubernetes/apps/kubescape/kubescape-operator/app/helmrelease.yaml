@@ -105,7 +105,7 @@ spec:
     kubevuln:
       image:
         repository: quay.io/kubescape/kubevuln
-        tag: v0.3.605@sha256:b7aa983a14d5b2e3f68ab8967b4410f6d76b8e7af4d359eb66e09311b21f747c
+        tag: v0.3.611@sha256:c224d3ee57bc6fd981418b6b403e8585fddb6392dd9577ea6d8ed126158d385b
       config:
         grypeDbPersistence: true
       resources:
@@ -119,7 +119,7 @@ spec:
     storage:
       image:
         repository: quay.io/kubescape/storage
-        tag: v0.0.423@sha256:481b945faece95b0cc54e471d2fd91cd79e2c1f954931a9ff120cdb17a1aad13
+        tag: v0.0.436@sha256:d28de5ee337afe7aee34bcef862e927d9c890cb274553c0c224089ff2f478ff7
       resources:
         requests:
           cpu: 200m
@@ -134,7 +134,7 @@ spec:
     nodeAgent:
       image:
         repository: quay.io/kubescape/node-agent
-        tag: v0.3.358@sha256:2dee5bf0a8c2092027e2a2b55e8ece3c5f61be0695d766db79dd26e097fc64a8
+        tag: v0.3.447@sha256:1ee922353b7bc431acfad7ec1d1a4b566a00aec7efa05d21797308296604f776
       resources:
         requests:
           cpu: 100m
