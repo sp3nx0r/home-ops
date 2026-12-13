@@ -22,7 +22,8 @@ spec:
             env:
               APP_URL: "https://id.${SECRET_DOMAIN}"
               TRUST_PROXY: "true"
-              DB_CONNECTION_STRING: "/app/data/pocket-id.db"
+              # v3 takes the SQLite folder; the file must be pocket-id.db
+              DB_CONNECTION_STRING: "/app/data"
               ANALYTICS_DISABLED: "true"
               VERSION_CHECK_DISABLED: "true"
               METRICS_ENABLED: "true"
