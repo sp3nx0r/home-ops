@@ -36,6 +36,10 @@ spec:
               S3_ACCESS_KEY_ID: "${POCKET_ID_S3_KEY_ID}"
               S3_SECRET_ACCESS_KEY: "${POCKET_ID_S3_SECRET_KEY}"
               S3_FORCE_PATH_STYLE: "true"
+              # Outbound fetches the CNP blocks; icons/authenticator names are cosmetic
+              ICON_LIBRARY_URL: "disabled"
+              FIDO_MDS_URL: "disabled"
+              FIDO_CMDS_URL: "disabled"
             envFrom:
               - secretRef:
                   name: pocket-id-secret
@@ -117,3 +121,8 @@ spec:
         type: emptyDir
         globalMounts:
           - path: /tmp
+      # v3 CACHE_PATH: GeoLite DB and the one-time v2→v3 upgrade tool (must be writable + exec)
+      cache:
+        type: emptyDir
+        globalMounts:
+          - path: /app/cache
