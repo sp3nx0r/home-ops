@@ -9,8 +9,8 @@ spec:
   # gateway. Selecting it makes it default-deny. It serves on :1411, exposes
   # OTEL Prometheus metrics on :9464, stores its DB in a local SQLite file (no DB
   # egress), and uses Garage S3 (storage/garage :3900) as its file backend. No
-  # SMTP is configured and version/analytics checks are disabled, so it needs no
-  # world egress.
+  # SMTP is configured; version/analytics checks, the icon library and FIDO
+  # metadata are disabled.
   endpointSelector:
     matchLabels:
       io.kubernetes.pod.namespace: security
@@ -70,6 +70,15 @@ spec:
     - toFQDNs:
         - matchName: download.maxmind.com
         - matchName: mm-prod-geoip-databases.a2649acb697e2c09b632799562c076f2.r2.cloudflarestorage.com
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+    # v3 downloads github.com/pocket-id/upgrade on first start against a v1/v2 database
+    - toFQDNs:
+        - matchName: github.com
+        - matchName: release-assets.githubusercontent.com
+        - matchName: objects.githubusercontent.com
       toPorts:
         - ports:
             - port: "443"
