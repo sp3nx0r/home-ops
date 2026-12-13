@@ -10,6 +10,6 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    tag: 21.6.6
-    digest: sha256:839f7f607c0748f320cfc92af1e222b1bd2bd512b6e2e12b66899de373cf7c57
+    tag: 22.0.1
+    digest: sha256:d9d01785df8f9e26202b76ec5786daf0d1a715ecb0af76b8e72e7071477806ca
   url: oci://ghcr.io/grafana-community/helm-charts/loki
