@@ -10,6 +10,6 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    tag: 96.2.1
-    digest: sha256:72ab66b5eb4bf7524aa751b4da6c33f1defb168cae12434631b71b8f8943650f
+    tag: 96.8.2
+    digest: sha256:f2d61de72c2c50f25d7fec9240cd35932632405f98ab5f588f97fd4399eaa179
   url: oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack
