@@ -63,6 +63,8 @@
     label: "{{ item.name }}"
   when: item.name in (_users.stdout | from_json | map(attribute='username') | list)
   changed_when: true
+  # The loop item carries each user's password; keep it out of failure output.
+  no_log: true
   tags: [users]
 
 - name: Resolve auxiliary group IDs for users
