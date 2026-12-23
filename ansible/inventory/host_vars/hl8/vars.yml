@@ -139,6 +139,31 @@ truenas_users:
     groups:
       - truenas_readonly_administrators
 
+  # Brother MFC-J5855DW (192.168.0.104) scan-to-network login. SMB only, no
+  # shell. Password is set on create only; to rotate, change the vault value
+  # and run: midclt call user.update <id> '{"password": "..."}'
+  - name: scanner
+    comment: "Printer scan-to-SMB service account"
+    password: "{{ vault_truenas_scanner_password }}"
+    password_disabled: false
+    shell: /usr/sbin/nologin
+    home: /var/empty
+    smb: true
+    create_group: true
+
+  # Personal SMB login for reading scans (mounted via /etc/fstab on the
+  # vassago laptop); gets the scanner group's MODIFY on tank/scans.
+  - name: sp3nx0r
+    comment: "Personal SMB access to scans"
+    password: "{{ vault_truenas_sp3nx0r_password }}"
+    password_disabled: false
+    shell: /usr/sbin/nologin
+    home: /var/empty
+    smb: true
+    create_group: true
+    groups:
+      - scanner
+
 # -- Phase toggle -----------------------------------------------------------
 # Set to "phase2" after migrating to 8x18TB drives
 truenas_phase: phase1
@@ -245,6 +270,25 @@ truenas_nfs_shares:
     hosts: "{{ truenas_nfs_allowed_hosts }}"
     maproot_user: root
     maproot_group: wheel
+
+# -- SMB ----------------------------------------------------------------------
+# Scan-to-network target for the printer. tank/scans is NOT in
+# truenas_datasets_common on purpose: it keeps the pool's auto-unlocking key
+# (no per-dataset passphrase), so scans work right after a reboot without
+# `nas-unlock`, and its NFSv4 ACL would be broken by the 0755 chmod there.
+# The printer sits on 192.168.0.0/24; the router must allow
+# 192.168.0.104 -> 192.168.5.40 TCP 445.
+truenas_smb_shares:
+  - name: scanner
+    dataset: "{{ truenas_pool }}/scans"
+    path: "/mnt/{{ truenas_pool }}/scans"
+    comment: "Printer scan-to-network drop folder"
+    # NFSv4 ACL, applied recursively when it drifts. Named entries resolve
+    # by group name.
+    acl:
+      - { tag: "owner@", perms: FULL_CONTROL, flags: INHERIT }
+      - { tag: "group@", perms: MODIFY, flags: NOINHERIT }
+      - { tag: GROUP, who: scanner, perms: MODIFY, flags: INHERIT }
 
 # -- Snapshot tasks ---------------------------------------------------------
 truenas_snapshot_tasks:

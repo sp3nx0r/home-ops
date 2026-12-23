@@ -40,6 +40,9 @@
     - name: Storage - datasets, encryption, NFS exports, snapshot tasks
       ansible.builtin.import_tasks: tasks/truenas/storage.yml
 
+    - name: SMB - printer scan share, its dataset and ACL
+      ansible.builtin.import_tasks: tasks/truenas/smb.yml
+
     - name: Maintenance - SMART tests and scrub
       ansible.builtin.import_tasks: tasks/truenas/maintenance.yml
 
