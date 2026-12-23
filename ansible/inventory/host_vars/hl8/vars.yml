@@ -151,6 +151,19 @@ truenas_users:
     smb: true
     create_group: true
 
+  # Personal SMB login for reading scans (mounted via /etc/fstab on the
+  # vassago laptop); gets the scanner group's MODIFY on tank/scans.
+  - name: sp3nx0r
+    comment: "Personal SMB access to scans"
+    password: "{{ vault_truenas_sp3nx0r_password }}"
+    password_disabled: false
+    shell: /usr/sbin/nologin
+    home: /var/empty
+    smb: true
+    create_group: true
+    groups:
+      - scanner
+
 # -- Phase toggle -----------------------------------------------------------
 # Set to "phase2" after migrating to 8x18TB drives
 truenas_phase: phase1
