@@ -1,0 +1,121 @@
+---
+# ----- SMB Shares -------------------------------------------------------
+# Datasets here are created with the SMB share type (NFSv4 ACLs,
+# case-insensitive) and inherit the pool's encryption key, so they stay
+# usable after a reboot without `nas-unlock`. See truenas_smb_shares in
+# host_vars for why they live outside truenas_datasets_common.
+
+- name: Query SMB share datasets
+  ansible.builtin.command:
+    cmd: >-
+      midclt call pool.dataset.query
+      '[["name", "=", "{{ item.dataset }}"]]'
+      '{"select": ["name"]}'
+  register: _smb_datasets
+  loop: "{{ truenas_smb_shares }}"
+  loop_control:
+    label: "{{ item.dataset }}"
+  changed_when: false
+  check_mode: false
+  tags: [smb]
+
+- name: Create SMB share datasets
+  ansible.builtin.command:
+    argv:
+      - midclt
+      - call
+      - pool.dataset.create
+      - '{{ {"name": item.item.dataset, "share_type": "SMB"} | to_json }}'
+  loop: "{{ _smb_datasets.results }}"
+  loop_control:
+    label: "{{ item.item.dataset }}"
+  when: item.stdout | from_json | length == 0
+  changed_when: true
+  tags: [smb]
+
+- name: Enable and start SMB service
+  arensb.truenas.service:
+    name: cifs
+    enabled: true
+    state: started
+  tags: [smb, services]
+
+- name: Configure SMB shares
+  arensb.truenas.sharing_smb:
+    name: "{{ item.name }}"
+    path: "{{ item.path }}"
+    comment: "{{ item.comment | default('') }}"
+    purpose: DEFAULT_SHARE
+    enabled: true
+    browsable: true
+    state: present
+  loop: "{{ truenas_smb_shares }}"
+  loop_control:
+    label: "{{ item.name }}"
+  tags: [smb]
+
+# ----- SMB Share ACLs ---------------------------------------------------
+
+- name: Resolve group IDs for SMB share ACLs
+  ansible.builtin.command:
+    cmd: >-
+      midclt call group.query
+      '[["group", "=", "{{ item }}"]]' '{"select": ["group", "gid"]}'
+  register: _smb_acl_groups
+  loop: >-
+    {{ truenas_smb_shares | map(attribute='acl') | flatten
+       | selectattr('tag', 'equalto', 'GROUP') | map(attribute='who') | unique | list }}
+  changed_when: false
+  check_mode: false
+  tags: [smb]
+
+- name: Build SMB group ID map
+  ansible.builtin.set_fact:
+    _smb_gids: >-
+      {{ dict(_smb_acl_groups.results
+              | map(attribute='stdout') | map('from_json') | map('first')
+              | map(attribute='group')
+              | zip(_smb_acl_groups.results
+                    | map(attribute='stdout') | map('from_json') | map('first')
+                    | map(attribute='gid'))) }}
+  tags: [smb]
+
+- name: Read current SMB share ACLs
+  ansible.builtin.command:
+    cmd: midclt call filesystem.getacl {{ item.path | quote }}
+  register: _smb_acls
+  loop: "{{ truenas_smb_shares }}"
+  loop_control:
+    label: "{{ item.path }}"
+  changed_when: false
+  check_mode: false
+  tags: [smb]
+
+# Compared on (tag, id, perms, flags); entries are all ALLOW.
+- name: Apply SMB share ACLs
+  ansible.builtin.command:
+    argv:
+      - midclt
+      - call
+      - -j
+      - filesystem.setacl
+      - "{{ {'path': item.item.path, 'acltype': 'NFS4', 'dacl': _wanted, 'options': {'recursive': true}} | to_json }}"
+  vars:
+    _wanted: "{{ _wanted_json | from_json }}"
+    _wanted_json: >-
+      [{% for e in item.item.acl %}
+        {"tag": "{{ e.tag }}", "type": "ALLOW",
+         "id": {{ _smb_gids[e.who] if e.tag == 'GROUP' else -1 }},
+         "perms": {"BASIC": "{{ e.perms }}"},
+         "flags": {"BASIC": "{{ e.flags }}"}}{{ '' if loop.last else ',' }}
+      {% endfor %}]
+    _current: >-
+      {{ (item.stdout | from_json).acl
+         | map('dict2items') | map('selectattr', 'key', 'in', ['tag', 'type', 'id', 'perms', 'flags'])
+         | map('items2dict') | list }}
+  loop: "{{ _smb_acls.results }}"
+  loop_control:
+    label: "{{ item.item.path }}"
+  when: _current != _wanted
+  changed_when: true
+  tags: [smb]
