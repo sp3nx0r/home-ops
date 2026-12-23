@@ -5,7 +5,9 @@
 
 - name: Query existing users
   ansible.builtin.command:
-    cmd: midclt call user.query
+    # Only the fields used below: the full record carries unixhash/smbhash.
+    cmd: >-
+      midclt call user.query '[]' '{"select": ["id", "username", "groups"]}'
   register: _users
   changed_when: false
   check_mode: false
@@ -71,7 +73,9 @@
 # the first run.
 - name: Refresh user list
   ansible.builtin.command:
-    cmd: midclt call user.query
+    # Only the fields used below: the full record carries unixhash/smbhash.
+    cmd: >-
+      midclt call user.query '[]' '{"select": ["id", "username", "groups"]}'
   register: _users_now
   changed_when: false
   check_mode: false
@@ -81,7 +85,11 @@
   ansible.builtin.command:
     cmd: 'midclt call group.query ''[["group", "=", "{{ item.1 }}"]]'''
   register: _aux_groups
-  loop: "{{ truenas_users | subelements('groups', skip_missing=True) }}"
+  # name/groups only, so no password reaches the loop item (printed on failure).
+  loop: >-
+    {{ truenas_users | selectattr('groups', 'defined')
+       | map('dict2items') | map('selectattr', 'key', 'in', ['name', 'groups'])
+       | map('items2dict') | subelements('groups') }}
   loop_control:
     label: "{{ item.0.name }} → {{ item.1 }}"
   changed_when: false
@@ -100,7 +108,11 @@
     _wanted_groups: "{{ _matched | map(attribute='stdout') | map('from_json') | map('first') | map(attribute='id') | list }}"
     _current_groups: "{{ _existing.groups | default([]) }}"
     _group_ids: "{{ (_current_groups + _wanted_groups) | unique }}"
-  loop: "{{ truenas_users | selectattr('groups', 'defined') | list }}"
+  # name/groups only, so no password reaches the loop item (printed on failure).
+  loop: >-
+    {{ truenas_users | selectattr('groups', 'defined')
+       | map('dict2items') | map('selectattr', 'key', 'in', ['name', 'groups'])
+       | map('items2dict') | list }}
   loop_control:
     label: "{{ item.name }}"
   when:
