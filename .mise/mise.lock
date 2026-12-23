@@ -61,32 +61,32 @@ url_api = "https://api.github.com/repos/FiloSottile/age/releases/assets/81776528
 provenance = "github-attestations"
 
 [[tools."aqua:max-sixty/worktrunk"]]
-version = "0.84.0"
+version = "0.85.1"
 backend = "aqua:max-sixty/worktrunk"
-specifiers = ["0.84.0"]
+specifiers = ["0.85.1"]
 
 [tools."aqua:max-sixty/worktrunk"."platforms.linux-arm64"]
-checksum = "sha256:a6435cc395fe5ac246dbf99285c7dae954f0c267cb2d8b9b3407ca882388498a"
-url = "https://github.com/max-sixty/worktrunk/releases/download/v0.84.0/worktrunk-aarch64-unknown-linux-musl.tar.xz"
-url_api = "https://api.github.com/repos/max-sixty/worktrunk/releases/assets/848453271"
+checksum = "sha256:359e36e01b95b9ae4d52fef8ecc53d91b628a4e133a231dc636c990dd20c25fb"
+url = "https://github.com/max-sixty/worktrunk/releases/download/v0.85.1/worktrunk-aarch64-unknown-linux-musl.tar.xz"
+url_api = "https://api.github.com/repos/max-sixty/worktrunk/releases/assets/876782827"
 provenance = "github-attestations"
 
 [tools."aqua:max-sixty/worktrunk"."platforms.linux-x64"]
-checksum = "sha256:6a6b2fe1fc630f94402b931b7120c8feecd6d10761c6f36b3aa913c041c61fd5"
-url = "https://github.com/max-sixty/worktrunk/releases/download/v0.84.0/worktrunk-x86_64-unknown-linux-musl.tar.xz"
-url_api = "https://api.github.com/repos/max-sixty/worktrunk/releases/assets/848453351"
+checksum = "sha256:abda9cc2e5f1193d3634def3c4da0bddcfe00c5c223bd79824f3b4122c9b8122"
+url = "https://github.com/max-sixty/worktrunk/releases/download/v0.85.1/worktrunk-x86_64-unknown-linux-musl.tar.xz"
+url_api = "https://api.github.com/repos/max-sixty/worktrunk/releases/assets/876782881"
 provenance = "github-attestations"
 
 [tools."aqua:max-sixty/worktrunk"."platforms.macos-arm64"]
-checksum = "sha256:ab996216f12c57803a791cdd94b19b46bc3110c9ae09149512be82bac9f8bed6"
-url = "https://github.com/max-sixty/worktrunk/releases/download/v0.84.0/worktrunk-aarch64-apple-darwin.tar.xz"
-url_api = "https://api.github.com/repos/max-sixty/worktrunk/releases/assets/848453257"
+checksum = "sha256:58e5182d116be12fd9b2d7a7b2393a8de06154ef03e3fa2aa9b3e9619995eb53"
+url = "https://github.com/max-sixty/worktrunk/releases/download/v0.85.1/worktrunk-aarch64-apple-darwin.tar.xz"
+url_api = "https://api.github.com/repos/max-sixty/worktrunk/releases/assets/876782828"
 provenance = "github-attestations"
 
 [tools."aqua:max-sixty/worktrunk"."platforms.macos-x64"]
-checksum = "sha256:bf025e6f29efed1186825829f78c02fb7745d88dca6368886fb503ded7b9110d"
-url = "https://github.com/max-sixty/worktrunk/releases/download/v0.84.0/worktrunk-x86_64-apple-darwin.tar.xz"
-url_api = "https://api.github.com/repos/max-sixty/worktrunk/releases/assets/848453329"
+checksum = "sha256:b861f3e28ad3eda738bcef6b8e352718ee722d38ee13103c4701688a079a25ab"
+url = "https://github.com/max-sixty/worktrunk/releases/download/v0.85.1/worktrunk-x86_64-apple-darwin.tar.xz"
+url_api = "https://api.github.com/repos/max-sixty/worktrunk/releases/assets/876782856"
 provenance = "github-attestations"
 
 [[tools."aqua:prometheus/alertmanager"]]
@@ -322,29 +322,33 @@ url = "https://github.com/Backblaze/B2_Command_Line_Tool/releases/download/v5.0.
 url_api = "https://api.github.com/repos/Backblaze/B2_Command_Line_Tool/releases/assets/824148722"
 
 [[tools."github:postfinance/topf"]]
-version = "0.6.2"
+version = "0.7.0"
 backend = "github:postfinance/topf"
-specifiers = ["v0.6.2"]
+specifiers = ["v0.7.0"]
 
 [tools."github:postfinance/topf"."platforms.linux-arm64"]
-checksum = "sha256:8f528bd90fc3d173a0a10609dbc1a5001ae002f44fd75c214b5e760aff3f0514"
-url = "https://github.com/postfinance/topf/releases/download/v0.6.2/topf_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/postfinance/topf/releases/assets/668624296"
+checksum = "sha256:dd8bbbb0f695ac11c0e1573ef3d2cb0af23545782eef00dbae8ff29ee6ab2d04"
+checksum_source = "mise-versions"
+url = "https://github.com/postfinance/topf/releases/download/v0.7.0/topf_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/postfinance/topf/releases/assets/928749576"
 
 [tools."github:postfinance/topf"."platforms.linux-x64"]
-checksum = "sha256:793dc87c97a6545fd73db82c3558306644d9e6914010f2636d1470cf55272405"
-url = "https://github.com/postfinance/topf/releases/download/v0.6.2/topf_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/postfinance/topf/releases/assets/668624308"
+checksum = "sha256:ddfd8cced5c6298b1bbd2bfb26e41ead474fbec0b8ba1624515df2cff8326f7d"
+checksum_source = "mise-versions"
+url = "https://github.com/postfinance/topf/releases/download/v0.7.0/topf_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/postfinance/topf/releases/assets/928749579"
 
 [tools."github:postfinance/topf"."platforms.macos-arm64"]
-checksum = "sha256:c263c13976eb88b37a2ae3a95b7b76493abf1630b819509b20d6b481acd9f8b7"
-url = "https://github.com/postfinance/topf/releases/download/v0.6.2/topf_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/postfinance/topf/releases/assets/668624305"
+checksum = "sha256:d2a71dd8e49b265a8dbe621bbc42b84c272ea46c268fe5bb2aae3b01a15bc44f"
+checksum_source = "mise-versions"
+url = "https://github.com/postfinance/topf/releases/download/v0.7.0/topf_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/postfinance/topf/releases/assets/928749577"
 
 [tools."github:postfinance/topf"."platforms.macos-x64"]
-checksum = "sha256:19370b0e94518d54d42d988be7831fd6f5d10067e3484042a742abe4402a88a9"
-url = "https://github.com/postfinance/topf/releases/download/v0.6.2/topf_darwin_amd64.tar.gz"
-url_api = "https://api.github.com/repos/postfinance/topf/releases/assets/668624311"
+checksum = "sha256:57fe4ca23a49b0700ee1d1e61479e77fda095f900289cf4c7a7bd7204a0a6ad3"
+checksum_source = "mise-versions"
+url = "https://github.com/postfinance/topf/releases/download/v0.7.0/topf_darwin_amd64.tar.gz"
+url_api = "https://api.github.com/repos/postfinance/topf/releases/assets/928749580"
 
 [[tools.gum]]
 version = "2.0.2"
@@ -758,32 +762,32 @@ url_api = "https://api.github.com/repos/siderolabs/talos/releases/assets/8550104
 provenance = "cosign"
 
 [[tools.uv]]
-version = "0.13.15"
+version = "0.14.0"
 backend = "aqua:astral-sh/uv"
-specifiers = ["0.13.15"]
+specifiers = ["0.14.0"]
 
 [tools.uv."platforms.linux-arm64"]
-checksum = "sha256:9c7ffc5ef480251577f6388ef1c09b5d717a61df5b23bdbd03ebf63ee9102767"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-aarch64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/869648134"
+checksum = "sha256:8c02faed8eca1fba99194a9ee56c4795ff78d894bb28559cc2898257d7a88fef"
+url = "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-aarch64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/898257719"
 provenance = "github-attestations"
 
 [tools.uv."platforms.linux-x64"]
-checksum = "sha256:0bfe1e1319fcf977189b2cae1e39de6525f9412714a580b5c6d209d03e7dceab"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-x86_64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/869648597"
+checksum = "sha256:5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"
+url = "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/898258101"
 provenance = "github-attestations"
 
 [tools.uv."platforms.macos-arm64"]
-checksum = "sha256:fd5de59c5e2bb987ee79ecfc4176973a0ad0befa8a8833e2dbf09a17678a6c21"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-aarch64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/869648064"
+checksum = "sha256:9f29a3f22aff771cb5695eb5e3f77e359177e6d09ea0278b0aa3928ec6b63fb1"
+url = "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/898257654"
 provenance = "github-attestations"
 
 [tools.uv."platforms.macos-x64"]
-checksum = "sha256:75e3ab5a3697d6dcc63c1a164d22e1737b7f3d14f81ee0a139eae6727f95def5"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-x86_64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/869648527"
+checksum = "sha256:07fdb9ee2c47f75a690aa112499a47795d16f4d4c6003e1fb039d129a7f75f45"
+url = "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/898258066"
 provenance = "github-attestations"
 
 [[tools.yq]]
