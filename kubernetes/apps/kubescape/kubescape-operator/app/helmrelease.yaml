@@ -134,7 +134,7 @@ spec:
     nodeAgent:
       image:
         repository: quay.io/kubescape/node-agent
-        tag: v0.3.487@sha256:fe570d7dee68eedda5aaa719b690f996c4b2173b976f4cdb28202b311e50e6f9
+        tag: v0.3.510@sha256:37dd1946c37dd5db26d6d78f821a87ed4461931c8c8b04f436e13690f2a69fdf
       resources:
         requests:
           cpu: 100m
