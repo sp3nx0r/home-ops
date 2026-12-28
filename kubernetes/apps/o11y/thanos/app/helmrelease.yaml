@@ -94,12 +94,13 @@ spec:
         - --store.limits.request-samples=50000000
       serviceMonitor:
         enabled: true
+      # p50 ~430Mi, p99 ~630Mi, spikes to ~930Mi; OOM-killed at 1Gi on 2026-12-26.
       resources:
         requests:
           cpu: 50m
-          memory: 256Mi
+          memory: 768Mi
         limits:
-          memory: 1Gi
+          memory: 2Gi
 
     compactor:
       enabled: true
