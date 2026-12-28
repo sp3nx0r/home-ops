@@ -35,36 +35,44 @@ spec:
                 IP=$(curl -4 -sf --retry 3 --retry-delay 5 https://ipv4.icanhazip.com)
                 echo "$IP" > /shared/external-ip
                 echo "Resolved external IP: $IP"
-          # Overlay the latest stable tor from the Tor Project repo onto the shared
-          # volume; the upstream obfs4-bridge image lags releases. Debian trixie base
-          # matches the app image, so the binary links against its existing libs.
-          update-tor:
+          # Overlay the latest stable tor (Debian trixie build, matching the app
+          # image's libs) since the upstream obfs4-bridge image lags releases.
+          # No apt: a single stalled mirror flow outlasted the Helm timeout.
+          fetch-tor:
             image:
-              repository: debian
-              tag: trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
-            command: ["/bin/bash", "-c"]
+              repository: curlimages/curl
+              tag: 8.24.0@sha256:dfbd2ed6ce77105eeb4d1311db1b852c8263bc77d14f69bc1324002f1bbfee3a
+            command: ["/bin/sh", "-c"]
             args:
               - |
                 set -eu
-                export DEBIAN_FRONTEND=noninteractive
-                apt-get update -qq
-                apt-get install -y -qq --no-install-recommends ca-certificates curl
                 BASE="https://deb.torproject.org/torproject.org"
-                STANZA="$(curl -sfL --retry 3 --retry-delay 5 "$BASE/dists/trixie/main/binary-amd64/Packages" \
+                # Abort a stalled flow (<50KB/s for 15s) so --retry opens a fresh connection.
+                C="curl -sfL --connect-timeout 10 --speed-limit 51200 --speed-time 15 --retry 5 --retry-delay 3 --retry-all-errors"
+                STANZA="$($C "$BASE/dists/trixie/main/binary-amd64/Packages" \
                   | awk 'BEGIN{RS="";FS="\n"} $1=="Package: tor"{print; exit}')"
                 FILE="$(printf '%s\n' "$STANZA" | sed -n 's/^Filename: //p')"
                 SHA="$(printf '%s\n' "$STANZA" | sed -n 's/^SHA256: //p')"
                 VER="$(printf '%s\n' "$STANZA" | sed -n 's/^Version: //p')"
                 [ -n "$FILE" ] && [ -n "$SHA" ] || { echo "could not resolve tor package"; exit 1; }
-                echo "Installing latest tor from Tor Project repo: $VER"
-                curl -sfLo /tmp/tor.deb --retry 3 --retry-delay 5 "$BASE/$FILE"
-                echo "$SHA  /tmp/tor.deb" | sha256sum -c -
-                dpkg-deb -x /tmp/tor.deb /tmp/tor
-                install -D -m 0755 /tmp/tor/usr/bin/tor /shared/bin/tor
-                echo "Installed tor $VER to /shared/bin/tor"
-            securityContext:
-              runAsUser: 0
-              runAsNonRoot: false
+                echo "Fetching tor $VER from Tor Project repo"
+                $C -o /shared/tor.deb "$BASE/$FILE"
+                echo "$SHA  /shared/tor.deb" | sha256sum -c -
+          extract-tor:
+            dependsOn: fetch-tor
+            image:
+              repository: busybox
+              tag: 1.38.0@sha256:60b3536cdae28c42a469bc8291dbedbf721fee7507b4ddb0f6e1b8a79e88e339
+            command: ["/bin/sh", "-c"]
+            args:
+              - |
+                set -eu
+                cd /shared
+                ar x tor.deb data.tar.xz
+                tar -xJf data.tar.xz ./usr/bin/tor
+                install -D -m 0755 usr/bin/tor bin/tor
+                rm -rf tor.deb data.tar.xz usr
+                echo "Installed tor to /shared/bin/tor"
         containers:
           app:
             image:
@@ -167,7 +175,9 @@ spec:
           tor-relay:
             resolve-ip:
               - path: /shared
-            update-tor:
+            fetch-tor:
+              - path: /shared
+            extract-tor:
               - path: /shared
             app:
               - path: /shared
