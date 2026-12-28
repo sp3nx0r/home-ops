@@ -18,5 +18,7 @@ spec:
     service:
       registry:
         hostPort: 29999
+        # Pinned: talos/all/50-cri.yaml sends every image pull to 127.0.0.1:30020.
+        nodePort: 30020
     serviceMonitor:
       enabled: true

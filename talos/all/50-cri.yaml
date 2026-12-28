@@ -8,8 +8,8 @@ content: |
   [plugins."io.containerd.cri.v1.runtime"]
     device_ownership_from_security_context = true
 ---
-# Route every registry through the node-local spegel (NodePort, PreferSameNode), falling back
-# to upstream. Talos owns /etc/cri/conf.d/hosts, so spegel can't write this itself.
+# Route every registry through the node-local spegel (NodePort 30020, pinned in its HelmRelease),
+# falling back to upstream. Talos owns /etc/cri/conf.d/hosts, so spegel cannot write it.
 apiVersion: v1alpha1
 kind: RegistryMirrorConfig
 name: "*"
