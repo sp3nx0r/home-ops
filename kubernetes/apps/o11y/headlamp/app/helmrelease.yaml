@@ -102,18 +102,15 @@ spec:
       capabilities:
         drop: ["ALL"]
     volumeMounts:
+      # Chart >=0.47 points XDG_CONFIG_HOME at /tmp/.config under readOnlyRootFilesystem.
       - name: tmp
         mountPath: /tmp
-      - name: config
-        mountPath: /home/headlamp/.config
       # Cilium plugin, populated by the cilium-plugin initContainer and served
       # via -user-plugins-dir.
       - name: user-plugins
         mountPath: /headlamp/user-plugins
     volumes:
       - name: tmp
-        emptyDir: {}
-      - name: config
         emptyDir: {}
       - name: user-plugins
         emptyDir: {}
