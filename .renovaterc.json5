@@ -125,6 +125,13 @@
       matchPackageNames: ["mostlygeek/llama-swap"],
       minimumReleaseAge: "3 days",
     },
+    {
+      // v3.41.4 breaks gluetun's internal DNS (healthcheck fails, VPN restart loop).
+      description: "Skip gluetun v3.41.4",
+      matchDatasources: ["docker"],
+      matchPackageNames: ["ghcr.io/qdm12/gluetun"],
+      allowedVersions: "!/^v3\\.41\\.4$/",
+    },
     // --- Labels (the base preset adds none) ---
     { matchUpdateTypes: ["major"], addLabels: ["type/major"] },
     { matchUpdateTypes: ["minor"], addLabels: ["type/minor"] },
