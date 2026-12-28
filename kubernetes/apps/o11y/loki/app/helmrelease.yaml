@@ -119,7 +119,7 @@ spec:
         image:
           registry: ghcr.io
           repository: jkroepke/access-log-exporter
-          tag: 1.0.5@sha256:1e6a541bc86c6e4f6d91d710142445ea583d05860242e3868743a8c70af440a0
+          tag: 1.0.6@sha256:42716fb5c2faa5de83244c2bf3ee5eece4ef687237b5c7ebc38e0ab9fa51fe49
         resources:
           requests:
             cpu: 10m
