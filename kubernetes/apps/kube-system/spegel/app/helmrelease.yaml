@@ -12,6 +12,8 @@ spec:
   values:
     spegel:
       containerdSock: /run/containerd/containerd.sock
+      # Talos owns /etc/cri/conf.d/hosts; the mirror comes from RegistryMirrorConfig in talos/all/50-cri.yaml.
+      containerdMirrorAdd: false
       containerdRegistryConfigPath: /etc/cri/conf.d/hosts
     service:
       registry:

@@ -1,6 +1,6 @@
 # NAS Maintenance Without Draining iSCSI Workloads
 
-> Status: Part B done (Nov 2026). Part A blocked on Talos 1.15.
+> Status: Part B done (Nov 2026). Part A patch added Dec 2026 (Talos 1.15.0); live-session update and outage test (rollout steps 2–4) pending.
 
 ## Goal
 
@@ -40,7 +40,7 @@ stages and mounts volumes; the data path is the kernel iSCSI initiator.
 After a reboot, clients see an unreachable target/server until the unlock, never
 a half-present one. Apply with `just ansible nas --tags services`.
 
-## Part A: queue iSCSI I/O through outages (blocked on Talos 1.15)
+## Part A: queue iSCSI I/O through outages
 
 open-iscsi's README (§8.1.3, §8.2) says short timeouts (5–15 s) are for
 multipath setups, where dm-multipath does the queueing. Without multipath, set
@@ -49,7 +49,7 @@ a long timeout so the iSCSI layer queues I/O itself; its example is `86400`.
 
 ### Patch
 
-Append to `talos/all/51-etc-files.yaml`:
+In `talos/all/51-etc-files.yaml` since Dec 2026:
 
 ```yaml
 ---
@@ -67,14 +67,14 @@ Every other setting keeps its compiled-in default, as it does today without the
 file. democratic-csi creates a node record (`iscsiadm -m node -o new`) when it
 stages a volume, and new records take their defaults from this file.
 
-### Why it's blocked
+### Why it waited for Talos 1.15
 
 Talos ≤ 1.14.7 treats `iscsi/` as a Talos-managed prefix and rejects the
 document (`user etc file "iscsi/iscsid.conf" is managed by Talos`; confirmed
 with `topf apply --dry-run`). The fix,
 [siderolabs/talos#15060](https://github.com/siderolabs/talos/pull/15060)
-(commit `ba1142dd`, merged 2026-11-24), is in `v1.15.0-beta.1` and has not been
-backported to `release-1.14`.
+(commit `ba1142dd`, merged 2026-11-24), shipped in Talos 1.15.0 (cluster upgraded
+2026-12-28); `topf apply --dry-run` now accepts the document without a reboot.
 
 Alternatives considered:
 
@@ -84,7 +84,7 @@ Alternatives considered:
 - A DaemonSet writing `/sys/class/iscsi_session/*/recovery_tmo`. Works on
   current Talos, but rejected in favour of waiting for the supported config.
 
-### Rollout (after upgrading to Talos 1.15)
+### Rollout
 
 1. Add the patch above and run `just talos diff`, then `just talos apply`. It
    only writes a file; no reboot is needed.

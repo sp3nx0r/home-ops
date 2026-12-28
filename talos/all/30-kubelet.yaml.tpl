@@ -11,7 +11,8 @@ machine:
       crashLoopBackOff:
         maxContainerRestartPeriod: 60s
       imageMaximumGCAge: 168h
-      maxParallelImagePulls: 3
+      # 3 let a few stalled upstream pulls block every other image on the node.
+      maxParallelImagePulls: 10
       serializeImagePulls: false
     extraMounts:
       - destination: /etc/iscsi

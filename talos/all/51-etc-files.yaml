@@ -1,4 +1,4 @@
-# User-managed /etc files via the Talos 1.14 EtcFileConfig document. This
+# User-managed /etc files via the Talos EtcFileConfig document. This
 # replaces the deprecated .machine.files entry that previously wrote
 # /etc/nfsmount.conf (the config document map lists EtcFileConfig as the
 # replacement for .machine.files). nfsmount.conf is an explicitly allowed,
@@ -17,3 +17,12 @@ contents: |
   noatime=True
   rsize=1048576
   wsize=1048576
+---
+# Queue iSCSI I/O through NAS outages instead of failing it after the 120s default (ext4 then
+# goes read-only). No multipath, so per open-iscsi README §8.2. Needs Talos >= 1.15 (talos#15060).
+apiVersion: v1alpha1
+kind: EtcFileConfig
+name: iscsi/iscsid.conf
+mode: 0o644
+contents: |
+  node.session.timeo.replacement_timeout = 86400

@@ -18,7 +18,8 @@ The cluster reacts differently to each:
 for only 120 s (`replacement_timeout` default) after the target disappears, then
 fails it, and ext4 aborts its journal. A reboot plus unlock takes far longer.
 NFS mounts are `hard` and simply wait. Raising the iSCSI timeout so the cluster
-waits out the reboot (no drain needed) is blocked on Talos 1.15; see
+waits out the reboot (no drain needed) is configured but not yet tested; until
+then keep draining. See
 [nas-maintenance-iscsi-queueing.md](../nas-maintenance-iscsi-queueing.md).
 
 **NFS and iSCSI do not autostart on the NAS.** Their datasets are locked at
@@ -39,6 +40,7 @@ sessions automatically. Only scale down **workloads** that hold iSCSI PVCs.
 | Aug 2026 | Planned upgrade with preemptive drain                | `just ansible iscsi-restore` brought 27 workloads back; a few pods failed on first mount timing — pod restart was enough; **Volsync restore was not needed**           |
 | Nov 2026 | Root-caused the read-only failures                   | iSCSI 120 s `replacement_timeout`, plus NFS/iSCSI autostarting before unlock. Autostart disabled; the timeout fix waits on Talos 1.15                                  |
 | Nov 2026 | Upgrade to 25.10.8 with preemptive drain             | Flux re-applied `volsync-test`'s `replicas: 1` mid-window, so its volume went read-only; fixed by scale 0 → 1. Drain now suspends the Flux owners of drained workloads |
+| Dec 2026 | Upgrade to 25.10.10 with preemptive drain            | Clean: 28 workloads and 27 Flux owners restored, no read-only volumes. First mounts hit transient `FailedMount` and retried; brrpolice took ~5 min to pass readiness   |
 
 **Recommendation:** Always **preemptively drain** iSCSI workloads before a
 TrueNAS reboot. This cleanly unstages volumes before targets disappear and
