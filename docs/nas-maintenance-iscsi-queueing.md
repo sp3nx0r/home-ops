@@ -1,6 +1,6 @@
 # NAS Maintenance Without Draining iSCSI Workloads
 
-> Status: Part B done (Nov 2026). Part A patch added Dec 2026 (Talos 1.15.0); live-session update and outage test (rollout steps 2–4) pending.
+> Status: Part B done (Nov 2026). Part A applied 2026-12-28 (Talos 1.15.0, rollout steps 1–3); outage test (step 4) pending.
 
 ## Goal
 
@@ -90,10 +90,12 @@ Alternatives considered:
    only writes a file; no reboot is needed.
 2. Existing sessions keep 120 s until they log in again. Either reboot nodes one
    at a time (`talosctl reboot --mode powercycle`), or update live sessions from
-   a democratic-csi node pod on each node:
+   the privileged `csi-driver` container of each democratic-csi node pod (Talos
+   has no host shell, so don't wrap this in `nsenter`):
 
     ```sh
-    for s in /sys/class/iscsi_session/session*/recovery_tmo; do echo 86400 > "$s"; done
+    kubectl -n kube-system exec <democratic-csi-node-pod> -c csi-driver -- sh -c \
+      'for s in /sys/class/iscsi_session/session*/recovery_tmo; do echo 86400 > "$s"; done'
     ```
 
 3. Verify on every node:
