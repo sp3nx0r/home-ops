@@ -129,6 +129,7 @@ Rules when adding or changing an app:
 - **`toFQDNs` needs `ndots: 1`** on the pod (`dnsConfig.options`, or a postRenderer if the chart lacks it). CoreDNS `autopath` otherwise makes the FQDN never match, and traffic drops to a bare `world` IP.
 - Namespace-wide CNPs (`endpointSelector` on `io.kubernetes.pod.namespace`) are fine for single-purpose namespaces whose Jobs/hooks share the same needs (e.g. `kyverno`, `system-upgrade`).
 - `kube-system` is outside the floor; host-networked pods there (cilium, node-exporter, vector agent, spegel) aren't governed by CNPs.
+- **NAS (`192.168.5.40`)**: CCNP `deny-nas-non-api-egress` denies pods outside `kube-system` every NAS port except 443/TCP. Pod traffic is masqueraded to a node IP, which the NAS trusts for iSCSI/NFS, and deny beats allow: a pod that needs another NAS port must change that policy.
 
 Troubleshooting a pod that can't connect (check policy first, before app config):
 

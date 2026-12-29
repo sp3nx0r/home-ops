@@ -7,7 +7,7 @@ metadata:
 spec:
   # Usenet download client. Selecting it makes it default-deny. media is one
   # trust zone. Usenet providers use assorted TLS/NNTP ports (563/119/443), so
-  # external egress is broad; value is cross-namespace isolation + ingress scoping.
+  # public egress is all-port; private ranges are excluded.
   endpointSelector:
     matchLabels:
       io.kubernetes.pod.namespace: media
@@ -49,6 +49,13 @@ spec:
     - toEndpoints:
         - matchLabels:
             io.kubernetes.pod.namespace: media
-    # Usenet providers over assorted TLS/NNTP ports
-    - toEntities:
-        - world
+    # Usenet providers over assorted TLS/NNTP ports, public space only (world
+    # would include the LAN and the NAS)
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 172.16.0.0/12
+            - 192.168.0.0/16
+            - 169.254.0.0/16
+            - 100.64.0.0/10
