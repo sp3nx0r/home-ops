@@ -45,7 +45,14 @@ spec:
         - matchLabels:
             io.kubernetes.pod.namespace: media
     # plex.tv account/metadata, remote-access relay, and direct connections to
-    # remote clients/servers on arbitrary ports (e.g. :32400). Plex is an
-    # internet-facing media server, so allow unrestricted egress to world.
-    - toEntities:
-        - world
+    # remote clients/servers on arbitrary ports (e.g. :32400). Public space
+    # only: world would include the LAN (NAS iSCSI/NFS trust node-masqueraded
+    # pod traffic). LAN clients connect inbound, so replies need no rule.
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 172.16.0.0/12
+            - 192.168.0.0/16
+            - 169.254.0.0/16
+            - 100.64.0.0/10

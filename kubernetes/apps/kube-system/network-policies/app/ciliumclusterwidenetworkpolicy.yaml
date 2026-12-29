@@ -63,3 +63,38 @@ spec:
         - remote-node
         - kube-apiserver
         - health
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/cilium.io/ciliumclusterwidenetworkpolicy_v2.json
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: deny-nas-non-api-egress
+spec:
+  # Pod traffic to the NAS is masqueraded to a node IP, which the NAS trusts
+  # for iSCSI (no CHAP) and NFS. The kubelet mounts volumes, so no pod needs
+  # those ports: deny everything to the NAS except the HTTPS API (443/TCP),
+  # which stays subject to each app's allow-list. Deny wins over any allow.
+  endpointSelector:
+    matchExpressions:
+      - key: k8s:io.kubernetes.pod.namespace
+        operator: NotIn
+        values:
+          - kube-system
+  # Deny-only: must not keep pods default-deny if the floor is rolled back.
+  enableDefaultDeny:
+    egress: false
+    ingress: false
+  egressDeny:
+    - toCIDR:
+        - 192.168.5.40/32
+      toPorts:
+        - ports:
+            - port: "1"
+              endPort: 442
+              protocol: TCP
+            - port: "444"
+              endPort: 65535
+              protocol: TCP
+            - port: "1"
+              endPort: 65535
+              protocol: UDP
