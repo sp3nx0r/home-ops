@@ -51,7 +51,7 @@ spec:
           enabled: true
           annotations:
             grafana_folder: Network
-      # Policy-denied flows to a rotated node file that Vector ships to Loki.
+      # Policy-denied flows and DNS answers to rotated node files that Vector ships to Loki.
       # Dynamic exporters reload from their ConfigMap without agent restarts.
       export:
         dynamic:
@@ -75,6 +75,28 @@ spec:
                 includeFilters:
                   - verdict: ["DROPPED"]
                     drop_reason_desc: ["POLICY_DENIED"]
+                excludeFilters: []
+                fileMaxSizeMb: 10
+                fileMaxBackups: 5
+                fileCompress: false
+              # DNS answers seen by the proxy (every pod lookup, via the floor's L7 DNS rule).
+              # Replies only: they carry query, answers and rcode; the client is the destination.
+              - name: dns
+                filePath: /var/run/cilium/hubble/dns.log
+                fieldMask:
+                  - time
+                  - verdict
+                  - IP
+                  - node_name
+                  - source.namespace
+                  - source.pod_name
+                  - destination.namespace
+                  - destination.pod_name
+                  - destination.workloads
+                  - l7
+                includeFilters:
+                  - protocol: ["dns"]
+                    reply: [true]
                 excludeFilters: []
                 fileMaxSizeMb: 10
                 fileMaxBackups: 5

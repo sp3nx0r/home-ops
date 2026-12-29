@@ -43,6 +43,12 @@ spec:
           include:
             - /var/run/cilium/hubble/policy-drops*.log
           read_from: beginning
+        # DNS answers from the Cilium "dns" flowlog exporter, one per pod lookup.
+        hubble_dns:
+          type: file
+          include:
+            - /var/run/cilium/hubble/dns*.log
+          read_from: beginning
       transforms:
         kube_parse:
           type: remap
@@ -220,6 +226,86 @@ spec:
             }
             # Keep empty strings: the Loki sink templates src/dst_namespace labels.
             . = compact(., string: false)
+        # One line per DNS answer: client workload, effective name, rcode, answers.
+        hubble_dns_parse:
+          type: remap
+          inputs: ["hubble_dns"]
+          source: |
+            parsed, err = parse_json(.message)
+            if err != null || !is_object(parsed) {
+              abort
+            }
+            f = object(parsed.flow) ?? {}
+            d = object(f.l7.dns) ?? {}
+            query = to_string(d.query) ?? ""
+            if query == "" {
+              abort
+            }
+            client_ns = to_string(f.destination.namespace) ?? ""
+            cnames = array(d.cnames) ?? []
+            # CoreDNS autopath answers a search-expanded name (x.com.media.svc.cluster.local.)
+            # with a CNAME to the real one, or bare when there is no answer; hunt on the
+            # name the pod meant.
+            name = query
+            c0 = to_string(cnames[0]) ?? ""
+            suffix = "." + client_ns + ".svc.cluster.local."
+            if c0 != "" && ends_with(query, ".cluster.local.") && starts_with(query, c0) {
+              name = c0
+            } else if client_ns != "" && ends_with(query, suffix) {
+              base = slice(query, 0, length(query) - length(suffix)) ?? ""
+              if contains(base, ".") {
+                name = base
+              }
+            }
+            name = replace(name, r'\.$', "")
+
+            client_ip = to_string(f.IP.destination) ?? ""
+            client_wl = to_string(f.destination.workloads[0].name) ?? to_string(f.destination.pod_name) ?? ""
+            client = client_ip
+            if client_ns != "" {
+              client = client_ns + "/" + client_wl
+            }
+            server_ns = to_string(f.source.namespace) ?? ""
+            server = to_string(f.IP.source) ?? ""
+            if server_ns != "" {
+              server = server_ns + "/" + (to_string(f.source.pod_name) ?? "")
+            }
+
+            rc = to_int(d.rcode) ?? 0
+            rcode = to_string(rc)
+            if rc == 0 { rcode = "NOERROR" }
+            if rc == 2 { rcode = "SERVFAIL" }
+            if rc == 3 { rcode = "NXDOMAIN" }
+            if rc == 5 { rcode = "REFUSED" }
+
+            qtypes = join(array(d.qtypes) ?? [], ",") ?? ""
+            ips = array(d.ips) ?? []
+            answer = join(ips, ",") ?? ""
+            if answer == "" { answer = "-" }
+
+            ts, terr = parse_timestamp(to_string(f.time) ?? "", "%+")
+            if terr != null {
+              ts = now()
+            }
+            . = {
+              "timestamp": ts,
+              "message": client + " " + qtypes + " " + name + " " + rcode + " -> " + answer,
+              "client": client,
+              "client_namespace": client_ns,
+              "client_ip": client_ip,
+              "name": name,
+              "query": query,
+              "qtypes": qtypes,
+              "rcode": rcode,
+              "ips": ips,
+              "cnames": cnames,
+              "rrtypes": d.rrtypes,
+              "server": server,
+              "verdict": f.verdict,
+              "node": to_string(f.node_name) ?? to_string(parsed.node_name) ?? ""
+            }
+            # Keep empty strings: the Loki sink templates client_namespace.
+            . = compact(., string: false)
       sinks:
         loki:
           type: loki
@@ -295,6 +381,31 @@ spec:
             direction: '{{ "{{ direction }}" }}'
             src_namespace: '{{ "{{ src_namespace }}" }}'
             dst_namespace: '{{ "{{ dst_namespace }}" }}'
+          out_of_order_action: accept
+        loki_hubble_dns:
+          type: loki
+          inputs: ["hubble_dns_parse"]
+          endpoint: http://loki-gateway.o11y.svc.cluster.local
+          buffer:
+            type: memory
+            max_events: 5000
+            when_full: drop_newest
+          request:
+            concurrency: 2
+            rate_limit_num: 10
+            rate_limit_duration_secs: 1
+            retry_max_duration_secs: 30
+          batch:
+            max_bytes: 524288
+            timeout_secs: 5
+          encoding:
+            codec: json
+          labels:
+            service_name: hubble-dns
+            source: hubble-dns
+            node: '{{ "{{ node }}" }}'
+            client_namespace: '{{ "{{ client_namespace }}" }}'
+            rcode: '{{ "{{ rcode }}" }}'
           out_of_order_action: accept
         prom_exporter:
           type: prometheus_exporter
