@@ -7,3 +7,17 @@ resources:
   - ./helmrelease.yaml
   - ./ocirepository.yaml
   - ./secret.sops.yaml
+configMapGenerator:
+  - name: tor-relay-onionoo-exporter
+    files:
+      - ./resources/onionoo_exporter.py
+  - name: grafana-dashboard-tor-relay
+    files:
+      - ./dashboards/tor-relay.json
+    options:
+      labels:
+        grafana_dashboard: "1"
+      annotations:
+        grafana_folder: Network
+generatorOptions:
+  disableNameSuffixHash: true
