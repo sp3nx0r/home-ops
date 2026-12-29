@@ -458,6 +458,9 @@ auth.generic_oauth:
 | Prometheus   | o11y           | Envoy SecurityPolicy     | `prometheus.${SECRET_DOMAIN}`                                      |
 | Alertmanager | o11y           | Envoy SecurityPolicy     | `alertmanager.${SECRET_DOMAIN}`                                    |
 | Thanos Query | o11y           | Envoy SecurityPolicy     | `thanos.${SECRET_DOMAIN}`                                          |
+| Sonarr       | media          | Envoy SecurityPolicy     | UI only; `/api` stays on the API key (`sonarr-api` route)          |
+| Radarr       | media          | Envoy SecurityPolicy     | UI only; `/api` stays on the API key (`radarr-api` route)          |
+| Prowlarr     | media          | Envoy SecurityPolicy     | Whole route; API clients use the in-cluster Service                |
 | Kopia        | volsync-system | Envoy SecurityPolicy     | `kopia.${SECRET_DOMAIN}`                                           |
 
 Apps in neither list (e.g., Plex) rely on their own authentication or none.
