@@ -243,15 +243,16 @@ spec:
             }
             client_ns = to_string(f.destination.namespace) ?? ""
             cnames = array(d.cnames) ?? []
+            rc = to_int(d.rcode) ?? 0
             # CoreDNS autopath answers a search-expanded name (x.com.media.svc.cluster.local.)
-            # with a CNAME to the real one, or bare when there is no answer; hunt on the
-            # name the pod meant.
+            # with a CNAME to the real one, or bare; hunt on the name the pod meant.
+            # Misses (NXDOMAIN while walking the search list) keep their full cluster.local name.
             name = query
             c0 = to_string(cnames[0]) ?? ""
             suffix = "." + client_ns + ".svc.cluster.local."
             if c0 != "" && ends_with(query, ".cluster.local.") && starts_with(query, c0) {
               name = c0
-            } else if client_ns != "" && ends_with(query, suffix) {
+            } else if rc == 0 && client_ns != "" && ends_with(query, suffix) {
               base = slice(query, 0, length(query) - length(suffix)) ?? ""
               if contains(base, ".") {
                 name = base
@@ -271,7 +272,6 @@ spec:
               server = server_ns + "/" + (to_string(f.source.pod_name) ?? "")
             }
 
-            rc = to_int(d.rcode) ?? 0
             rcode = to_string(rc)
             if rc == 0 { rcode = "NOERROR" }
             if rc == 2 { rcode = "SERVFAIL" }
