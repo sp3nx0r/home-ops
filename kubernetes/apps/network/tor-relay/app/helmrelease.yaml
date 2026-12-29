@@ -134,7 +134,7 @@ spec:
             env:
               LISTEN_PORT: "9036"
             probes:
-              liveness: &onionooProbes
+              liveness:
                 enabled: true
                 custom: true
                 spec:
@@ -142,7 +142,9 @@ spec:
                     path: /healthz
                     port: 9036
                   periodSeconds: 30
-              readiness: *onionooProbes
+              # Readiness gates the pod behind the bridge LoadBalancer; an optional exporter must not.
+              readiness:
+                enabled: false
             securityContext:
               allowPrivilegeEscalation: false
               readOnlyRootFilesystem: true
@@ -204,10 +206,9 @@ spec:
               - path: /var/lib/tor
             app:
               - path: /var/lib/tor
-            # Only the public hashed fingerprint, not the keys beside it.
+            # Whole dir, read-only: a file subPath is created as a directory if tor hasn't written it yet.
             onionoo-exporter:
-              - path: /tor/hashed-fingerprint
-                subPath: hashed-fingerprint
+              - path: /tor
                 readOnly: true
       onionoo-script:
         type: configMap

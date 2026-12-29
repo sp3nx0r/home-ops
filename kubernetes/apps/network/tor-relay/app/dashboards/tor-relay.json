@@ -137,7 +137,7 @@
     {
       "type": "stat",
       "title": "Bridge flags",
-      "id": 3,
+      "id": 4,
       "datasource": {
         "type": "prometheus",
         "uid": "$datasource"
@@ -148,7 +148,7 @@
         "w": 11,
         "h": 4
       },
-      "description": "Flags assigned by the bridge authority, via Onionoo. tor's own tor_relay_flag is always 0 for a bridge because bridges are not in the public consensus.",
+      "description": "Flags assigned by the bridge authority, via Onionoo. Bridges get Running, Valid and V2Dir; any other flag shows only while assigned (StaleDesc, in red, means the authority holds an old descriptor). tor's own tor_relay_flag is always 0 for a bridge because bridges are not in the public consensus.",
       "targets": [
         {
           "datasource": {
@@ -198,7 +198,31 @@
             ]
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "StaleDesc"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "1": {
+                        "text": "Yes",
+                        "color": "red",
+                        "index": 0
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "reduceOptions": {
@@ -219,7 +243,7 @@
       "type": "stat",
       "title": "Last seen",
       "description": "Time since the bridge last appeared in a bridge network status. Onionoo imports bridge data roughly hourly.",
-      "id": 4,
+      "id": 3,
       "datasource": {
         "type": "prometheus",
         "uid": "$datasource"
@@ -350,7 +374,7 @@
     {
       "type": "stat",
       "title": "Onionoo exporter",
-      "description": "Health of the onionoo-exporter sidecar: whether the last fetch succeeded and Onionoo knows this bridge.",
+      "description": "Health of the onionoo-exporter sidecar: whether the last fetch succeeded and Onionoo knows this bridge. After a failed fetch the bridge panels keep the last good data; it retries every 5m.",
       "id": 6,
       "datasource": {
         "type": "prometheus",
@@ -368,7 +392,7 @@
             "type": "prometheus",
             "uid": "$datasource"
           },
-          "expr": "min(tor_bridge_onionoo_up) + min(tor_bridge_onionoo_found)",
+          "expr": "min(tor_bridge_onionoo_up) * (1 + (min(tor_bridge_onionoo_found) or vector(0)))",
           "legendFormat": "",
           "refId": "A",
           "instant": true,
@@ -383,7 +407,7 @@
               "type": "value",
               "options": {
                 "0": {
-                  "text": "Fetch failing",
+                  "text": "Last fetch failed",
                   "color": "red",
                   "index": 0
                 },
@@ -845,7 +869,31 @@
             "lineWidth": 0
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "StaleDesc"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "1": {
+                        "text": "Yes",
+                        "color": "red",
+                        "index": 0
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "showValue": "never",
@@ -1001,8 +1049,8 @@
     },
     {
       "type": "stat",
-      "title": "Open OR connections",
-      "description": "",
+      "title": "Client connections",
+      "description": "Bridge clients arrive through obfs4 and are counted as Extended OR connections.",
       "id": 16,
       "datasource": {
         "type": "prometheus",
@@ -1011,7 +1059,69 @@
       "gridPos": {
         "x": 18,
         "y": 15,
-        "w": 6,
+        "w": 3,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$datasource"
+          },
+          "expr": "sum(tor_relay_connections{type=\"Extended OR\", direction=\"received\", state=\"opened\"})",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "mappings": [],
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "area",
+        "textMode": "auto",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Relay connections",
+      "description": "OR connections, outbound to relays as the clients' first hop.",
+      "id": 17,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$datasource"
+      },
+      "gridPos": {
+        "x": 21,
+        "y": 15,
+        "w": 3,
         "h": 8
       },
       "targets": [
@@ -1064,7 +1174,7 @@
     {
       "type": "row",
       "title": "Connections & circuits",
-      "id": 17,
+      "id": 18,
       "collapsed": false,
       "gridPos": {
         "h": 1,
@@ -1078,7 +1188,7 @@
       "type": "timeseries",
       "title": "Open connections by type",
       "description": "",
-      "id": 18,
+      "id": 19,
       "datasource": {
         "type": "prometheus",
         "uid": "$datasource"
@@ -1095,7 +1205,7 @@
             "type": "prometheus",
             "uid": "$datasource"
           },
-          "expr": "sum by (type) (tor_relay_connections{state=\"opened\"}) > 0",
+          "expr": "sum by (type) (tor_relay_connections{state=\"opened\"})",
           "legendFormat": "{{type}}",
           "refId": "A",
           "range": true
@@ -1137,9 +1247,9 @@
     },
     {
       "type": "timeseries",
-      "title": "Circuit creation rate",
-      "description": "",
-      "id": 19,
+      "title": "Open circuits",
+      "description": "tor_relay_circuits_total is a gauge despite its name.",
+      "id": 20,
       "datasource": {
         "type": "prometheus",
         "uid": "$datasource"
@@ -1156,7 +1266,7 @@
             "type": "prometheus",
             "uid": "$datasource"
           },
-          "expr": "sum(rate(tor_relay_circuits_total[$__rate_interval]))",
+          "expr": "sum(tor_relay_circuits_total{state=\"opened\"})",
           "legendFormat": "circuits",
           "refId": "A",
           "range": true
@@ -1164,7 +1274,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "ops",
+          "unit": "short",
           "min": 0,
           "color": {
             "mode": "palette-classic"
@@ -1200,7 +1310,7 @@
       "type": "timeseries",
       "title": "Connection creation rate",
       "description": "",
-      "id": 20,
+      "id": 21,
       "datasource": {
         "type": "prometheus",
         "uid": "$datasource"
@@ -1217,7 +1327,7 @@
             "type": "prometheus",
             "uid": "$datasource"
           },
-          "expr": "sum by (type, direction) (rate(tor_relay_connections_total{state=\"created\"}[$__rate_interval])) > 0",
+          "expr": "sum by (type, direction) (rate(tor_relay_connections_total{state=\"created\"}[$__rate_interval]))",
           "legendFormat": "{{type}} ({{direction}})",
           "refId": "A",
           "range": true
@@ -1261,7 +1371,7 @@
       "type": "timeseries",
       "title": "Stream request rate",
       "description": "Bridges mostly see BEGIN_DIR (directory fetches from clients).",
-      "id": 21,
+      "id": 22,
       "datasource": {
         "type": "prometheus",
         "uid": "$datasource"
@@ -1321,7 +1431,7 @@
     {
       "type": "row",
       "title": "Load & DoS",
-      "id": 22,
+      "id": 23,
       "collapsed": false,
       "gridPos": {
         "h": 1,
@@ -1335,7 +1445,7 @@
       "type": "timeseries",
       "title": "DoS mitigation events",
       "description": "",
-      "id": 23,
+      "id": 24,
       "datasource": {
         "type": "prometheus",
         "uid": "$datasource"
@@ -1352,7 +1462,7 @@
             "type": "prometheus",
             "uid": "$datasource"
           },
-          "expr": "sum by (type) (rate(tor_relay_dos_total[$__rate_interval])) > 0",
+          "expr": "sum by (type) (rate(tor_relay_dos_total[$__rate_interval]))",
           "legendFormat": "{{type}}",
           "refId": "A",
           "range": true
@@ -1396,7 +1506,7 @@
       "type": "timeseries",
       "title": "Onionskin processing",
       "description": "",
-      "id": 24,
+      "id": 25,
       "datasource": {
         "type": "prometheus",
         "uid": "$datasource"
@@ -1413,7 +1523,7 @@
             "type": "prometheus",
             "uid": "$datasource"
           },
-          "expr": "sum by (type, action) (rate(tor_relay_load_onionskins_total[$__rate_interval])) > 0",
+          "expr": "sum by (type, action) (rate(tor_relay_load_onionskins_total[$__rate_interval]))",
           "legendFormat": "{{type}} {{action}}",
           "refId": "A",
           "range": true
@@ -1457,7 +1567,7 @@
       "type": "timeseries",
       "title": "Global rate limit reached",
       "description": "",
-      "id": 25,
+      "id": 26,
       "datasource": {
         "type": "prometheus",
         "uid": "$datasource"
@@ -1516,9 +1626,9 @@
     },
     {
       "type": "timeseries",
-      "title": "Socket exhaustion",
-      "description": "",
-      "id": 26,
+      "title": "Socket usage",
+      "description": "Open sockets as a share of tor's socket limit.",
+      "id": 27,
       "datasource": {
         "type": "prometheus",
         "uid": "$datasource"
@@ -1535,15 +1645,15 @@
             "type": "prometheus",
             "uid": "$datasource"
           },
-          "expr": "sum(rate(tor_relay_load_socket_total{state!=\"opened\"}[$__rate_interval]))",
-          "legendFormat": "ran out of sockets",
+          "expr": "max(tor_relay_load_socket_total{state=\"opened\"}) / max(tor_relay_load_socket_total{state=\"\"})",
+          "legendFormat": "of limit",
           "refId": "A",
           "range": true
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "ops",
+          "unit": "percentunit",
           "min": 0,
           "color": {
             "mode": "palette-classic"
@@ -1579,7 +1689,7 @@
       "type": "timeseries",
       "title": "TCP port exhaustion",
       "description": "",
-      "id": 27,
+      "id": 28,
       "datasource": {
         "type": "prometheus",
         "uid": "$datasource"
@@ -1640,7 +1750,7 @@
       "type": "timeseries",
       "title": "OOM bytes by subsystem",
       "description": "",
-      "id": 28,
+      "id": 29,
       "datasource": {
         "type": "prometheus",
         "uid": "$datasource"
@@ -1701,7 +1811,7 @@
       "type": "timeseries",
       "title": "Congestion control events",
       "description": "",
-      "id": 29,
+      "id": 30,
       "datasource": {
         "type": "prometheus",
         "uid": "$datasource"
@@ -1718,7 +1828,7 @@
             "type": "prometheus",
             "uid": "$datasource"
           },
-          "expr": "sum by (state, action) (rate(tor_relay_congestion_control_total[$__rate_interval])) > 0",
+          "expr": "sum by (state, action) (rate(tor_relay_congestion_control_total[$__rate_interval]))",
           "legendFormat": "{{state}}/{{action}}",
           "refId": "A",
           "range": true

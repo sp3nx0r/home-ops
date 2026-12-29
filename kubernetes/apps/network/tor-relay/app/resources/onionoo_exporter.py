@@ -16,9 +16,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ONIONOO_URL = os.environ.get("ONIONOO_URL", "https://onionoo.torproject.org/details")
 FINGERPRINT_FILE = os.environ.get("FINGERPRINT_FILE", "/tor/hashed-fingerprint")
 INTERVAL = int(os.environ.get("POLL_INTERVAL_SECONDS", "1800"))
+RETRY_INTERVAL = int(os.environ.get("RETRY_INTERVAL_SECONDS", "300"))
 PORT = int(os.environ.get("LISTEN_PORT", "9036"))
-# Flags a bridge can get from the bridge authority; always exported so absent flags read 0.
-KNOWN_FLAGS = ["Fast", "Guard", "HSDir", "Running", "Stable", "StaleDesc", "V2Dir", "Valid"]
+# The flags bridges actually get from the bridge authority; always exported so a lost flag reads 0.
+# Any other flag (e.g. StaleDesc) is exported only while assigned.
+KNOWN_FLAGS = ["Running", "V2Dir", "Valid"]
 FIELDS = ",".join([
     "nickname", "hashed_fingerprint", "running", "flags", "last_seen", "first_seen",
     "last_restarted", "advertised_bandwidth", "version", "version_status",
@@ -51,7 +53,7 @@ def fetch(fingerprint):
         return json.load(resp)
 
 
-def render(doc, ok, fetched_at):
+def render(doc, ok, fetched_at, last_success):
     lines = []
     seen = set()
 
@@ -69,8 +71,12 @@ def render(doc, ok, fetched_at):
 
     metric("tor_bridge_onionoo_up", "1 if the last Onionoo fetch succeeded.", int(ok))
     metric("tor_bridge_onionoo_last_fetch_timestamp_seconds", "Time of the last Onionoo fetch attempt.", fetched_at)
+    metric("tor_bridge_onionoo_last_success_timestamp_seconds", "Time of the last successful Onionoo fetch.",
+           last_success)
+    # Below: from the last successful fetch, so a transient Onionoo error doesn't blank the bridge state.
     bridges = (doc or {}).get("bridges") or []
-    metric("tor_bridge_onionoo_found", "1 if Onionoo has a record for this bridge.", int(bool(bridges)) if ok else None)
+    metric("tor_bridge_onionoo_found", "1 if Onionoo has a record for this bridge.",
+           int(bool(bridges)) if doc is not None else None)
     if doc:
         metric("tor_bridge_onionoo_published_timestamp_seconds", "When Onionoo last imported bridge data.",
                ts(doc.get("bridges_published")))
@@ -107,17 +113,18 @@ def render(doc, ok, fetched_at):
 
 
 def poll():
+    last_doc, last_success = None, None
     while True:
         now = int(time.time())
         try:
-            doc = fetch(read_fingerprint())
-            text = render(doc, True, now)
-        except Exception as e:  # keep serving; surface failure via tor_bridge_onionoo_up
+            last_doc, last_success, ok = fetch(read_fingerprint()), now, True
+        except Exception as e:  # keep serving the last good data; surface failure via tor_bridge_onionoo_up
             print(f"onionoo fetch failed: {e}", flush=True)
-            text = render(None, False, now)
+            ok = False
+        text = render(last_doc, ok, now, last_success)
         with state["lock"]:
             state["metrics"] = text
-        time.sleep(INTERVAL)
+        time.sleep(INTERVAL if ok else RETRY_INTERVAL)
 
 
 class Handler(BaseHTTPRequestHandler):
