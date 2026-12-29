@@ -125,6 +125,36 @@ spec:
                 memory: 1Gi
               limits:
                 memory: 8Gi
+          # Bridges are absent from the public consensus, so tor_relay_flag is always 0; Onionoo has the bridge authority's flags.
+          onionoo-exporter:
+            image:
+              repository: docker.io/library/python
+              tag: 3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b
+            command: ["python", "-u", "/app/onionoo_exporter.py"]
+            env:
+              LISTEN_PORT: "9036"
+            probes:
+              liveness:
+                enabled: true
+                custom: true
+                spec:
+                  httpGet:
+                    path: /healthz
+                    port: 9036
+                  periodSeconds: 30
+              # Readiness gates the pod behind the bridge LoadBalancer; an optional exporter must not.
+              readiness:
+                enabled: false
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities: { drop: ["ALL"] }
+            resources:
+              requests:
+                cpu: 5m
+                memory: 32Mi
+              limits:
+                memory: 64Mi
     defaultPodOptions:
       securityContext:
         runAsNonRoot: true
@@ -151,12 +181,19 @@ spec:
           metrics:
             port: 9035
             protocol: TCP
+          onionoo:
+            port: 9036
+            protocol: TCP
     serviceMonitor:
       app:
         serviceName: tor-relay-metrics
         endpoints:
           - port: metrics
             interval: 30s
+            scrapeTimeout: 10s
+          # Exporter polls Onionoo every 30m; 1m keeps series inside the 5m staleness window.
+          - port: onionoo
+            interval: 1m
             scrapeTimeout: 10s
     persistence:
       data:
@@ -169,6 +206,18 @@ spec:
               - path: /var/lib/tor
             app:
               - path: /var/lib/tor
+            # Whole dir, read-only: a file subPath is created as a directory if tor hasn't written it yet.
+            onionoo-exporter:
+              - path: /tor
+                readOnly: true
+      onionoo-script:
+        type: configMap
+        name: tor-relay-onionoo-exporter
+        advancedMounts:
+          tor-relay:
+            onionoo-exporter:
+              - path: /app
+                readOnly: true
       shared:
         type: emptyDir
         advancedMounts:
