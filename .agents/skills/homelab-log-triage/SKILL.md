@@ -20,12 +20,13 @@ Turn "something is wrong" into a timestamped, cross-source timeline with the noi
 
 ## Stream map
 
-| `source`     | What                                                                 | Useful labels                                           | Line format                                   |
-| ------------ | -------------------------------------------------------------------- | ------------------------------------------------------- | --------------------------------------------- |
-| `kubernetes` | Pod logs (Vector agent, all nodes)                                   | `namespace`, `pod`, `container`, `node`, `service_name` | JSON; app JSON merged in, text in `.message`  |
-| `kube-audit` | apiserver audit (metadata level)                                     | `verb` only                                             | Audit event JSON → `kube-audit-investigation` |
-| `hubble`     | Cilium policy drops                                                  | `src_namespace`, `dst_namespace`, `direction`, `node`   | Flow summary → `hubble-drop-triage`           |
-| `syslog`     | TrueNAS `host="themberchaud"` (192.168.5.40); UniFi `host="Schloss"` | `host`, `app`, `facility`, `severity`                   | JSON with `.message`                          |
+| `source`     | What                                                                 | Useful labels                                              | Line format                                                                    |
+| ------------ | -------------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `kubernetes` | Pod logs (Vector agent, all nodes)                                   | `namespace`, `pod`, `container`, `node`, `service_name`    | JSON; app JSON merged in, text in `.message`                                   |
+| `kube-audit` | apiserver audit (metadata level)                                     | `verb` only                                                | Audit event JSON → `kube-audit-investigation`                                  |
+| `hubble`     | Cilium policy drops                                                  | `src_namespace`, `dst_namespace`, `direction`, `node`      | Flow summary → `hubble-drop-triage`                                            |
+| `hubble-dns` | Every pod DNS answer (Cilium DNS proxy)                              | `client_namespace` (empty = host network), `rcode`, `node` | JSON: `client`, `name` (autopath-stripped), `query`, `qtypes`, `ips`, `cnames` |
+| `syslog`     | TrueNAS `host="themberchaud"` (192.168.5.40); UniFi `host="Schloss"` | `host`, `app`, `facility`, `severity`                      | JSON with `.message`                                                           |
 
 Discover the rest live; don't guess label values:
 
