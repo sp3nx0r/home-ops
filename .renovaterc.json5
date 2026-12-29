@@ -132,6 +132,13 @@
       matchPackageNames: ["ghcr.io/qdm12/gluetun"],
       allowedVersions: "!/^v3\\.41\\.4$/",
     },
+    {
+      // 6.0.0 is a stale March 2026 build; the date tags rank above semver and hid 5.2.0.
+      description: "Skip truenas-exporter's stale 6.0.0 and date tags",
+      matchDatasources: ["docker"],
+      matchPackageNames: ["ghcr.io/unknowlars/truenas-scale-api-prometheus-exporter"],
+      allowedVersions: "!/^(6\\.0\\.0|\\d{4}\\..*)$/",
+    },
     // --- Labels (the base preset adds none) ---
     { matchUpdateTypes: ["major"], addLabels: ["type/major"] },
     { matchUpdateTypes: ["minor"], addLabels: ["type/minor"] },

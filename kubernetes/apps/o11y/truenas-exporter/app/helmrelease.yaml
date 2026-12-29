@@ -16,7 +16,7 @@ spec:
           app:
             image:
               repository: ghcr.io/unknowlars/truenas-scale-api-prometheus-exporter
-              tag: 2026.03.29-bf8ede9@sha256:1fb579d1f17908e60208d197b709f6299604d9b727342d09c0d4d8a147b4a6a5
+              tag: 5.2.0@sha256:11385ad5164fa2d3d9c6eb803ac0eed8a06678f651d8e5b51570119ca953aba2
             env:
               TZ: America/Chicago
               PYTHONDONTWRITEBYTECODE: "1"
@@ -58,8 +58,8 @@ spec:
         reloader.stakater.com/auto: "true"
       securityContext:
         runAsNonRoot: true
-        runAsUser: 999
-        runAsGroup: 999
+        runAsUser: 10001
+        runAsGroup: 10001
     persistence:
       tmp:
         type: emptyDir
