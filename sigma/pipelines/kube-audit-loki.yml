@@ -37,14 +37,24 @@ transformations:
       - type: logsource
         product: kubernetes
         service: audit
-  # `kubectl apply --dry-run=server` is audited like a real write (dryRun=All in
-  # the request URI) and is a large share of human activity here; never alert
-  # on it.
+  # `kubectl apply --dry-run=server` is audited like a real write and is a large
+  # share of human activity here; never alert on it. Match only what the
+  # apiserver honours as a dry run: a write verb on a whole object with the exact
+  # `dryRun=All` parameter. Reads ignore the parameter and exec/attach/
+  # portforward/proxy/token subresources act regardless, so a bare `dryRun=`
+  # substring must not hide them (LogQL `=~` is anchored, hence the `.*`).
   - id: kube_audit_drop_dry_run
     type: add_condition
     negated: true
     conditions:
-      requestURI|contains: dryRun=
+      verb:
+        - create
+        - update
+        - patch
+        - delete
+        - deletecollection
+      requestURI|re: ".*[?&]dryRun=All(&.*)?"
+      objectRef.subresource: ""
     rule_conditions:
       - type: logsource
         product: kubernetes
