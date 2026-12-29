@@ -1,0 +1,29 @@
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/gateway.envoyproxy.io/securitypolicy_v1alpha1.json
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: sonarr-oidc
+spec:
+  # Sonarr runs with AUTH__METHOD External, so the gateway is its login. API clients use the ungated sonarr-api route.
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: sonarr
+  oidc:
+    provider:
+      issuer: "https://id.${SECRET_DOMAIN}"
+    clientID: "3b7ad3fe-12b6-4732-939c-1aac2073e782"
+    clientSecret:
+      name: sonarr-oidc-secret
+    redirectURL: "https://sonarr.${SECRET_DOMAIN}/oauth2/callback"
+    logoutPath: "/logout"
+    # No cookieDomain: session cookies stay on this host only.
+    cookieNames:
+      idToken: sonarr-id-token
+      accessToken: sonarr-access-token
+    scopes:
+      - openid
+      - profile
+      - email
+      - groups

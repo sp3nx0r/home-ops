@@ -7,6 +7,9 @@ components:
 resources:
   - ./ciliumnetworkpolicy.yaml
   - ./helmrelease.yaml
+  - ./httproute-api.yaml
   - ./ocirepository.yaml
+  - ./oidc-secret.sops.yaml
   - ./pvc.yaml
   - ./secret.sops.yaml
+  - ./securitypolicy.yaml
