@@ -30,19 +30,29 @@ spec:
             envFrom:
               - secretRef:
                   name: truenas-exporter-secret
-            # Single-threaded server: /healthz queues behind /metrics, which waits on the collect lock
             probes:
-              liveness: &probes
+              liveness:
                 enabled: true
                 custom: true
                 spec:
-                  tcpSocket:
+                  httpGet:
+                    path: /healthz
                     port: &port 9108
                   initialDelaySeconds: 10
                   periodSeconds: 30
                   timeoutSeconds: 5
                   failureThreshold: 3
-              readiness: *probes
+              # 503 until a TrueNAS poll succeeds in the last ~60s; Prometheus still scrapes NotReady pods.
+              readiness:
+                enabled: true
+                custom: true
+                spec:
+                  httpGet:
+                    path: /readyz
+                    port: *port
+                  periodSeconds: 30
+                  timeoutSeconds: 5
+                  failureThreshold: 3
             securityContext:
               allowPrivilegeEscalation: false
               readOnlyRootFilesystem: true
