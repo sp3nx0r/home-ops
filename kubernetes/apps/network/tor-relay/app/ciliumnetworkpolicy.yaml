@@ -25,6 +25,8 @@ spec:
         - ports:
             - port: "9035"
               protocol: TCP
+            - port: "9036"
+              protocol: TCP
   egress:
     # Public Tor network only. A relay connects out to other relays on public
     # IPs and has no reason to reach the LAN or in-cluster services, so exclude
