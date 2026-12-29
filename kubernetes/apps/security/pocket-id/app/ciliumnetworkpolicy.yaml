@@ -74,6 +74,13 @@ spec:
         - ports:
             - port: "443"
               protocol: TCP
+    # OIDC client logos set by URL are fetched server-side (selfh.st icons via jsDelivr)
+    - toFQDNs:
+        - matchName: cdn.jsdelivr.net
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
     # v3 downloads github.com/pocket-id/upgrade on first start against a v1/v2 database
     - toFQDNs:
         - matchName: github.com
