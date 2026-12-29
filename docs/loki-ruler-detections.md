@@ -115,9 +115,13 @@ Gotchas the rules handle:
 - `kubectl exec`/`port-forward` over WebSocket (the default) is audited with
   verb **`get`**, not `create`.
 - `kubectl apply --dry-run=server` is audited like a real write (`dryRun=All`
-  in `requestURI`). The Sigma pipeline excludes it globally. It is a JSON-field
-  filter, not a line filter, so a client cannot hide a real request by putting
-  `dryRun=` in its User-Agent.
+  in `requestURI`). The Sigma pipeline excludes it globally, but only as the
+  apiserver honours it: a write verb (`create`, `update`, `patch`, `delete`,
+  `deletecollection`) on a whole object with the exact `dryRun=All` parameter.
+  Reads ignore the parameter (and any unknown one such as `xdryRun=1`), and
+  subresources such as `pods/exec` or `serviceaccounts/token` act regardless,
+  so those are never excluded. It is a JSON-field filter, not a line filter,
+  so `dryRun=` in a User-Agent hides nothing either.
 - `admin` is the Talos-generated break-glass certificate the owner (and
   automation) use daily; `talos:admin` is Talos' own control-plane identity.
 
