@@ -8,7 +8,7 @@ spec:
   chart:
     spec:
       chart: kubescape-operator
-      version: 1.43.0
+      version: 1.44.0
       sourceRef:
         kind: HelmRepository
         name: kubescape
@@ -101,11 +101,11 @@ spec:
     operator:
       image:
         repository: quay.io/kubescape/operator
-        tag: v0.2.307@sha256:45946d8625103cb4dd3b97a218cb25fb96dec3a1dd0891344d42aeda37c526bf
+        tag: v0.2.342@sha256:8c266a37b634e4ed8d7b78436030a68fc629768c625e44fd1ee161f7d08bcf83
     kubevuln:
       image:
         repository: quay.io/kubescape/kubevuln
-        tag: v0.3.615@sha256:97c9d75060586255ceb3bb447cdf72199a884c87490f5eb1cfb634e4e38232da
+        tag: v0.3.629@sha256:b4655a1b58c8724ec7f4dceb79b3322d018d98ad111b187a8935c0dea3d1265a
       config:
         grypeDbPersistence: true
       resources:
@@ -119,7 +119,7 @@ spec:
     storage:
       image:
         repository: quay.io/kubescape/storage
-        tag: v0.0.451@sha256:d5e1f7fd389082120ca31c2525ef49aa4adb2b6c2da06a9f44692e5121e9551b
+        tag: v0.0.475@sha256:d8a20219302bbcb86d4b84574efb8a31004dda7d078c24de66b8a54c7ec29ca6
       resources:
         requests:
           cpu: 200m
@@ -134,7 +134,7 @@ spec:
     nodeAgent:
       image:
         repository: quay.io/kubescape/node-agent
-        tag: v0.3.510@sha256:37dd1946c37dd5db26d6d78f821a87ed4461931c8c8b04f436e13690f2a69fdf
+        tag: v0.3.579@sha256:ed3d3715aaf707997a7908528e7e980f58d5aa8e05e15bb3f0242eb08f0758f2
       resources:
         requests:
           cpu: 100m
