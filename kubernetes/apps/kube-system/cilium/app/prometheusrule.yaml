@@ -67,9 +67,11 @@ spec:
         # the node (labelled reserved:kube-apiserver on control-plane nodes,
         # whose host identity carries both labels), and kubevuln's nightly
         # registry pulls for init-container images node-agent never SBOMs
-        # (kubevuln is only allowed to reach the Grype DB). The 10m window plus
-        # for: 15m fires only on drops sustained for ~5m+ and clears ~10m after
-        # they stop. Drill into the exact flows with the Loki query in the
+        # (kubevuln is only allowed to reach the Grype DB), and qbittorrent peers
+        # on private ranges (its world egress excludes them since #986; NAS
+        # attempts still show as POLICY_DENY). The 10m window plus for: 15m
+        # fires only on drops sustained for ~5m+ and clears ~10m after they
+        # stop. Drill into the exact flows with the Loki query in the
         # description or the "Hubble Policy Drops" dashboard.
         - alert: HubblePolicyDenied
           expr: |
@@ -82,6 +84,8 @@ spec:
               hubble_drop_total{source="media/plex", destination=~"reserved:(host|kube-apiserver)", protocol="UDP"}
             unless on (source, destination, protocol)
               hubble_drop_total{source="kubescape/kubevuln", destination="reserved:world", protocol="TCP"}
+            unless on (source, destination, protocol)
+              hubble_drop_total{source="media/qbittorrent", destination="reserved:world"}
           for: 15m
           annotations:
             summary: >-
