@@ -169,6 +169,21 @@ These show up in Hubble/Loki and are intended:
   so registry lookups are expected to drop. The alert ignores all kubevuln →
   `world` TCP, so a _new_ kubevuln egress need won't alert. Check Loki if
   vulnerability scans look incomplete.
+- **Kubescape operator version check** — `kubescape/operator ->
+  version-check.ks-services.co:443`, a short burst on start-up. The operator
+  CNP has no internet egress on purpose; the name shows up as
+  `*.kubescape.svc.cluster.local` because the operator keeps the default ndots.
+- **Kubescape metadata probe** — `kubescape/node-agent -> 169.254.169.254`
+  drops as `POLICY_DENY` (explicit `egressDeny`), tens of thousands a day. The
+  alert ignores `POLICY_DENY`.
+- **Media peers on private ranges** — `media/qbittorrent -> reserved:world`
+  at `10/8`, `100.64/10`, `172.16/12` or `192.168/16` on arbitrary TCP/UDP
+  ports, and `media/plex -> <private-ip>:32400`. Peers, trackers and remote
+  Plex servers advertise addresses from their own LAN or CGNAT. Since #986 the
+  media world egress is `toCIDRSet 0.0.0.0/0` minus those ranges, so these
+  drop in bursts all day. They were unreachable anyway; don't allow them.
+- **Gateway ICMP** — `<world> -> network/envoy-external|envoy-internal`
+  ICMPv4, a handful a day.
 - **Transient stale scrape targets** — `prometheus -> reserved:world <pod-ip>`
   for a few minutes after a pod is replaced, while Prometheus still scrapes the
   old IP (which no longer has an identity).
